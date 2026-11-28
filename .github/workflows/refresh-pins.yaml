@@ -19,8 +19,8 @@ jobs:
       - run: uv python install 3.12
       - name: Hash-locked runtime requirements
         run: |
-          uv pip compile pyproject.toml --python-version 3.12 --generate-hashes \
-            --output-file requirements.lock
+          uv pip compile pyproject.toml --python-version 3.12 --python-platform linux \
+            --generate-hashes --output-file requirements.lock
       - name: Base image digest
         run: |
           docker pull python:3.12-slim

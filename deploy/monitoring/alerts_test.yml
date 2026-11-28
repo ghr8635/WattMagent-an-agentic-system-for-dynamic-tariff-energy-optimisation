@@ -77,3 +77,89 @@ tests:
       - eval_time: 30m # successes are not errors
         alertname: ServerErrors
         exp_alerts: []
+
+  # ApiDown: the target stops answering
+  - interval: 1m
+    input_series:
+      - series: 'up{job="wattmagent",instance="api:8000"}'
+        values: '1+0x5 0+0x40'
+    alert_rule_test:
+      - eval_time: 8m # down for 3 minutes, inside the 5 minute wait
+        alertname: ApiDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: wattmagent
+              instance: api:8000
+            exp_annotations:
+              summary: The API does not answer scrapes.
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="wattmagent",instance="api:8000"}'
+        values: '1+0x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ApiDown
+        exp_alerts: []
+
+  # SlowPlans: all plan requests land in the 2.5 to 5 s bucket, so the 95th percentile is above 2 s
+  - interval: 1m
+    input_series:
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="0.5"}'
+        values: '0+0x60'
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="2.5"}'
+        values: '0+0x60'
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="5"}'
+        values: '0+1x60'
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="+Inf"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SlowPlans
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The 95th percentile of plan requests is above 2 s (solver or price refresh slow).
+
+  - interval: 1m
+    input_series:
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="0.5"}'
+        values: '0+1x60'
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="2.5"}'
+        values: '0+1x60'
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="5"}'
+        values: '0+1x60'
+      - series: 'wattmagent_http_request_duration_seconds_bucket{route="/v1/plans",le="+Inf"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 30m # every request under 0.5 s
+        alertname: SlowPlans
+        exp_alerts: []
+
+  # AuthFailuresSpike: 120 refused logins a minute is 2 a second
+  - interval: 1m
+    input_series:
+      - series: 'wattmagent_auth_failures_total'
+        values: '0+120x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AuthFailuresSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than one refused login per second; a client has a wrong key or someone is guessing.
+
+  - interval: 1m
+    input_series:
+      - series: 'wattmagent_auth_failures_total'
+        values: '0+6x60' # one every ten seconds: a typo, not an attack
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AuthFailuresSpike
+        exp_alerts: []

@@ -9,7 +9,9 @@
 | Compose | `deploy/compose.yaml` | API behind Caddy; read-only root filesystem, all capabilities dropped, `no-new-privileges`, named volumes for the audit log and caches |
 | Settings | `.env.example` | copy to `.env` on the host; never commit `.env` |
 | Smoke test | `scripts/smoke_test.sh` | runs in CI on every PR against the freshly built image |
-| Deploy and rollback | `deploy/deploy.sh` | written, **untested**: there is no host yet |
+| Deploy and rollback | `deploy/deploy.sh` | logic tested against a stub `docker` (`tests/unit/test_deploy_script.py`); **never run on a real host** |
+| Alerts | `deploy/monitoring/alertmanager*.yml` | Alertmanager in the `monitoring` profile; the default delivers nothing, the webhook variant needs a secret file (docs/observability.md) |
+| Publisher | compose profile `publisher` | the scheduled advice publisher in its own container (docs/home-assistant.md); dry run until its config says `publish = true` |
 
 `/metrics` is blocked at the Caddy proxy (404 from outside) and meant to be scraped from
 inside the network, for example by the optional Prometheus container (`--profile monitoring`, see docs/observability.md)
@@ -48,12 +50,36 @@ clients over, then removing the old one.
    price feed is down, and an older image would not fix that.
 3. Manual rollback: `TAG=<previous> docker compose up -d api`.
 
+## What `deploy.sh` does (and what its tests prove)
+
+Before touching anything it checks the tag (letters, digits `. _ -` only), that `../.env` exists and
+that `docker compose config` is valid; any failure stops with nothing changed. Then it pulls,
+starts the new tag and waits for `/healthz` (30 tries, 2 s apart; `HEALTH_TRIES` and `HEALTH_SLEEP`
+override). If healthy it records the tag in `.last_good_tag`. If not, it restarts the recorded
+previous tag, checks that one is healthy too and says so, and exits non-zero either way; with no
+previous tag it says there is nothing to roll back to. The tests run the real script against a stub
+`docker` that records calls and fails where told. They prove the script's decisions, not Docker.
+
+## Pinning the build inputs
+
+The image installs from `requirements.lock` (exact versions, every hash checked) when that file is
+in the repository, and from the newest allowed versions otherwise. Run the **Refresh pins**
+workflow (Actions tab, Run workflow), download the `pins` artifact, then:
+
+1. commit `requirements.lock` to the repository root;
+2. put the line from `base-image-digest.txt` into the Dockerfile as the default of `ARG BASE_IMAGE=`
+   (`python@sha256:...`), or pass `--build-arg BASE_IMAGE=...` in the release workflow.
+
+The lock is made for Linux and Python 3.12, which is what the image is. The build backend
+(hatchling) is still fetched unpinned while building the project. Refresh both pins on a schedule
+you can keep, and rebuild when the base image gets security fixes.
+
 ## Known gaps (also in docs/production-checklist.md)
 
-- Base image and dependencies are not pinned by digest or lockfile yet.
+- The lockfile and digest are supported but not committed yet (see above).
+- `deploy.sh` has been tested only against a stub; the Alertmanager webhook has reached no real receiver.
 - With `WATTMAGENT_STATE_FILE` set (the example `.env` does) the rate limit, idempotency keys
   and plans live in a SQLite file on the data volume: several workers in **one** container or on
   one host share it, and a restart keeps it. Several hosts or replicas still need a shared
   database or Redis; without the setting, state is in memory and one process only.
 - No TLS configuration beyond Caddy's defaults for a real domain (`SITE_ADDRESS`).
-- `deploy.sh` has never run against a real host.

@@ -332,6 +332,27 @@ def test_household_file_setting(tmp_path: Path) -> None:
         service_from_settings(missing)
 
 
+def test_home_assistant_settings_enable_measured_use_only_with_an_entity(tmp_path: Path) -> None:
+    from tests.unit.test_api_core import write_prices
+    from wattmagent.api.app import service_from_settings
+
+    csv = tmp_path / "prices.csv"
+    write_prices(csv)
+    base = {"api_keys": KEY, "price_source": "csv", "price_csv": csv, "_env_file": None}
+    token = "t" * 30
+    # the publisher needs the URL and token; that must not switch measured use on or break start-up
+    only_publisher = Settings(**base, ha_url="http://ha.local:8123", ha_token=token)
+    assert service_from_settings(only_publisher).consumption is None
+    assert service_from_settings(Settings(**base)).consumption is None
+    both = Settings(
+        **base, ha_url="http://ha.local:8123", ha_token=token, ha_energy_entity="sensor.grid_in"
+    )
+    assert service_from_settings(both).consumption is not None
+    incomplete = Settings(**base, ha_energy_entity="sensor.grid_in")  # no URL, no token
+    with pytest.raises(RuntimeError, match="Home Assistant history settings"):
+        service_from_settings(incomplete)
+
+
 def test_two_workers_on_one_state_file_share_idempotency_and_plans(tmp_path: Path) -> None:
     state = tmp_path / "state.sqlite3"
     cfg = Settings(api_keys=KEY, state_file=state, _env_file=None)

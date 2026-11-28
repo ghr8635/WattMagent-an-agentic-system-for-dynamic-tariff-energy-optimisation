@@ -1,5 +1,10 @@
 {$SITE_ADDRESS::80} {
 	encode gzip
+	# plan requests are small JSON; refuse a large body before it reaches the API
+	request_body {
+		max_size 256KB
+	}
+	header -Server
 	# /metrics is for the monitoring system inside the network, not for the internet.
 	handle /metrics {
 		respond 404

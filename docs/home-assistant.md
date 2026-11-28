@@ -128,6 +128,9 @@ tested:
   answer does not plan twice.
 - Secrets come from the environment only and are never logged. Advice only: no service call.
 
+In Docker, `docker compose -f deploy/compose.yaml --profile publisher up -d publisher` runs it in its
+own unprivileged container (copy `config/publisher.example.toml` to `config/publisher.toml` first;
+the kill switch is `docker compose exec publisher touch /home/app/data/publisher.stop`).
 `deploy/systemd/wattmagent-publisher.service` is an example unit (unverified on a real host).
 Verified here: the logic, against fakes, and a dry-run smoke test against a local API. Not verified:
 running unattended for days, a real Home Assistant, the systemd unit.

@@ -1,0 +1,29 @@
+# Alertmanager with delivery: every alert is posted to ONE webhook. A Home Assistant webhook
+# automation (notify your phone) or an ntfy / chat webhook all fit. The URL is a secret, so it is
+# read from a file at send time and never written here:
+#
+#   mkdir -p deploy/monitoring/secrets
+#   printf '%s' 'http://homeassistant.local:8123/api/webhook/<your-webhook-id>' > deploy/monitoring/secrets/webhook_url
+#   ALERTMANAGER_CONFIG=./monitoring/alertmanager.webhook.yml docker compose -f deploy/compose.yaml --profile monitoring up -d
+#
+# UNVERIFIED against a real receiver. Send a test alert first (docs/observability.md).
+route:
+  receiver: webhook
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: webhook
+      repeat_interval: 1h
+
+inhibit_rules:
+  - source_matchers: [alertname="ApiDown"]
+    target_matchers: [severity="warning"]
+
+receivers:
+  - name: webhook
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/webhook_url
+        send_resolved: true
