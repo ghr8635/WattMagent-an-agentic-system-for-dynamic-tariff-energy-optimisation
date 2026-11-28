@@ -28,6 +28,7 @@ dev = [
     "pre-commit>=3.7",
     "bandit>=1.7",
     "pip-audit>=2.7",
+    "pyyaml>=6",  # the deployment-file tests read compose and Alertmanager YAML
 ]
 
 [build-system]

@@ -101,7 +101,8 @@ def service_from_settings(settings: Settings) -> PlanService:
 
         plans = SqlitePlanStore(settings.state_file, settings.plan_ttl_s)
     consumption: ConsumptionSource | None = None
-    if settings.ha_url or settings.ha_energy_entity:
+    # URL and token alone are for the publisher; only an energy entity asks for measured use
+    if settings.ha_energy_entity:
         from wattmagent.integrations.ha_history import HomeAssistantHistory
 
         token = settings.ha_token.get_secret_value()

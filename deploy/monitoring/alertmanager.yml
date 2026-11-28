@@ -1,0 +1,23 @@
+# Alertmanager for WattMagent: groups and routes the alerts from alerts.yml.
+#
+# THIS DEFAULT SENDS NOTHING. The only receiver is `nobody`, so firing alerts are grouped and visible
+# in the Alertmanager UI (http://127.0.0.1:9093) but nobody is told. To deliver them, use
+# alertmanager.webhook.yml (see docs/observability.md), which posts to a URL you keep in a secret file.
+route:
+  receiver: nobody
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: nobody
+      repeat_interval: 1h
+
+# While the API is down every other alert is a symptom of it: say only that.
+inhibit_rules:
+  - source_matchers: [alertname="ApiDown"]
+    target_matchers: [severity="warning"]
+
+receivers:
+  - name: nobody

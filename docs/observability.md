@@ -52,15 +52,28 @@ docker compose -f deploy/compose.yaml --profile monitoring up -d
 
 Prometheus (`prom/prometheus:v2.55.1`, UI on `127.0.0.1:9090` only) scrapes `api:8000/metrics`
 inside the compose network and evaluates the rules; open `/alerts` in its UI to see what fires.
-**Nothing is sent to anyone yet**: there is no Alertmanager, no e-mail or chat route, and no
-dashboard. Metrics are per process, so with several workers a scrape reaches one of them at
+Alertmanager (`prom/alertmanager:v0.27.0`, UI on `127.0.0.1:9093` only) groups the alerts. **The
+default config delivers nothing** (its only receiver is `nobody`); there is also no dashboard. To
+deliver, use `alertmanager.webhook.yml`: it posts every alert to one webhook, with the URL read
+from a file so it is never in the repository. A Home Assistant webhook automation that notifies
+your phone fits well:
+
+```
+mkdir -p deploy/monitoring/secrets
+printf '%s' 'http://homeassistant.local:8123/api/webhook/<your-webhook-id>' > deploy/monitoring/secrets/webhook_url
+ALERTMANAGER_CONFIG=./monitoring/alertmanager.webhook.yml docker compose -f deploy/compose.yaml --profile monitoring up -d
+```
+
+Send a test alert to check the whole route (not verified against a real receiver):
+`docker compose -f deploy/compose.yaml exec alertmanager amtool alert add test severity=warning --alertmanager.url=http://localhost:9093`.
+While `ApiDown` fires, warnings are inhibited, so you are told once. Metrics are per process, so with several workers a scrape reaches one of them at
 random; run one worker per container if you rely on these alerts.
 
-CI checks the config with `promtool check config` and `check rules`, unit-tests three alerts
-(`PricesStale`, `FallbackRateHigh`, `ServerErrors`) on synthetic series with `promtool test
-rules`, and a Python test fails if a rule or test uses a metric the API does not export.
-`ApiDown`, `SlowPlans` and `AuthFailuresSpike` are not unit-tested yet. The "not ready"
-probe of `/readyz` below needs a blackbox exporter and is not set up.
+CI checks the config with `promtool check config` and `check rules`, unit-tests all six alerts
+on synthetic series with `promtool test rules`, checks the default Alertmanager config with
+`amtool check-config`, and a Python test fails if a rule or test uses a metric the API does not
+export or if an alert has no test. (The three tests added for `ApiDown`, `SlowPlans` and
+`AuthFailuresSpike` have not run in CI yet.) The "not ready" probe of `/readyz` below needs a blackbox exporter and is not set up.
 
 | Alert | Rule (PromQL) | Why |
 |---|---|---|

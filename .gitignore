@@ -13,3 +13,7 @@ data/*.csv
 *.zip
 
 *.jsonl
+
+# alert delivery secrets (a webhook URL)
+deploy/monitoring/secrets/*
+!deploy/monitoring/secrets/.gitkeep

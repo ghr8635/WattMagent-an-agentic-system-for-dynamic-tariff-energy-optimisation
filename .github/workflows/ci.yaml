@@ -76,6 +76,12 @@ jobs:
           docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/m:ro" -w /m $P check config prometheus.yml
           docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/m:ro" -w /m $P check rules alerts.yml
           docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/m:ro" -w /m $P test rules alerts_test.yml
+      - name: Check the Alertmanager config
+        run: |
+          docker run --rm --entrypoint amtool -v "$PWD/deploy/monitoring:/m:ro" -w /m prom/alertmanager:v0.27.0 check-config alertmanager.yml
+      - name: Validate the Caddyfile
+        run: |
+          docker run --rm -e SITE_ADDRESS=:80 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
       - name: Scan image
         uses: aquasecurity/trivy-action@v0.36.0
         with:

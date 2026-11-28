@@ -13,6 +13,9 @@ services:
     volumes:
       - audit:/home/app/data # WATTMAGENT_AUDIT_LOG=/home/app/data/audit.jsonl
       - llm_cache:/home/app/.cache/llm
+      # household files for appliance requests and the web page, e.g.
+      # WATTMAGENT_HOUSEHOLD_FILE=/home/app/config/households/example_battery.toml
+      - ../config:/home/app/config:ro
 
   caddy:
     image: caddy:2
@@ -23,9 +26,36 @@ services:
     depends_on: [api]
     restart: unless-stopped
 
+  # Optional: scheduled advice publisher (docs/home-assistant.md). Copy config/publisher.example.toml
+  # to config/publisher.toml first and set WATTMAGENT_ADVICE_API_KEY (one of the API keys) in .env.
+  # It is a dry run until the config says publish = true; the kill switch is a file:
+  #   docker compose exec publisher touch /home/app/data/publisher.stop
+  #   docker compose --profile publisher up -d publisher
+  publisher:
+    image: ghcr.io/${GITHUB_REPOSITORY:-your-user/wattmagent}:${TAG:-latest}
+    profiles: [publisher]
+    command:
+      - python
+      - -m
+      - wattmagent.integrations.publisher
+      - --config=/home/app/config/publisher.toml
+      - --state=/home/app/data/publisher.json
+      - --stop-file=/home/app/data/publisher.stop
+      - --api-url=http://api:8000
+    env_file: ../.env
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - audit:/home/app/data
+      - ../config:/home/app/config:ro
+    depends_on: [api]
+
   # Optional: docker compose -f deploy/compose.yaml --profile monitoring up -d
-  # Prometheus scrapes the API and evaluates the alert rules; its UI is on localhost only.
-  # No Alertmanager yet, so alerts are visible in the UI but not sent anywhere.
+  # Prometheus scrapes the API and evaluates the alert rules; Alertmanager groups them. Both UIs are
+  # on localhost only. The default Alertmanager config delivers nothing: see docs/observability.md.
   prometheus:
     image: prom/prometheus:v2.55.1
     profiles: [monitoring]
@@ -37,7 +67,21 @@ services:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
-    depends_on: [api]
+    depends_on: [api, alertmanager]
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
+    volumes:
+      # ALERTMANAGER_CONFIG=./monitoring/alertmanager.webhook.yml turns delivery on
+      - ${ALERTMANAGER_CONFIG:-./monitoring/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/secrets:/etc/alertmanager/secrets:ro
+      - alertmanager_data:/alertmanager
     restart: unless-stopped
 
 volumes:
@@ -45,3 +89,4 @@ volumes:
   llm_cache:
   caddy_data:
   prometheus_data:
+  alertmanager_data:

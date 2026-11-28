@@ -37,17 +37,22 @@ real customers or devices.
 - [x] Authentication (API keys, constant-time), rate limiting, request IDs, input validation (tested)
 - [x] State that survives restarts and is shared by several worker processes on one host: SQLite file (`WATTMAGENT_STATE_FILE`) for the rate limit, idempotency keys and plans; tested with four processes racing, and the same behaviour as the in-memory versions is checked step by step (`tests/unit/test_sqlite_state.py`). The race tests are probabilistic: on correct code they never fail, but a transaction bug is only caught on some runs
 - [ ] Shared state for several **hosts** or replicas: SQLite is single-host only (use Redis or a database). Not yet verified inside the image on a real host: the CI smoke test now writes the file on a writable tmpfs, which is the closest check
+- [x] Caddy refuses request bodies over 256 KB and hides `/metrics` and the server name
 - [ ] Per-IP throttling of failed logins, TLS and key rotation at the proxy
 - [x] Live day-ahead price ingestion with real fetch time, stale-data fallback and strict parsing (tested on a recorded real sample)
 - [x] Structured logs (JSON) and Prometheus metrics: requests, latency, plan outcomes and fallbacks, replays, rate limits, auth failures, price age (tested)
 - [ ] Metrics not built yet: token use and cache hits (they matter once the model backend is on), plan cost; distributed tracing
 - [x] Prometheus scrapes `/metrics` and evaluates six alert rules (optional compose profile `monitoring`; config and rule logic checked by promtool in CI, which has not run yet on a real host)
-- [ ] Alerts delivered to someone: Alertmanager with a real route (e-mail, chat), a dashboard, a blackbox probe of `/readyz`, and unit tests for the other three alerts
+- [x] Alertmanager in the monitoring profile, a webhook variant that reads its URL from a secret file, all six alerts unit-tested
+- [ ] Alerts really delivered to someone: send a test alert through the webhook to a real receiver; a dashboard; a blackbox probe of `/readyz`
 - [x] Health (`/healthz`) and readiness (`/readyz`: prices present, fresh, covering the window)
 - [ ] Locked dependency versions (lockfile) and reproducible builds
 - [x] Container smoke test in CI: non-root user, read-only filesystem, no capabilities, 401 without a key, replay on repeated `Idempotency-Key` (`scripts/smoke_test.sh`)
-- [ ] Deployment with automatic rollback: `deploy/deploy.sh` is written but untested, no host yet
-- [ ] Locked image inputs: base image digest and a dependency lockfile (the image currently installs the newest allowed versions). The manual `Refresh pins` workflow produces both; they have not been run or committed yet
+- [x] `deploy/deploy.sh` logic tested against a stub `docker`: health check, tag record, rollback, tag and `.env` checks, a broken compose file changes nothing
+- [ ] `deploy/deploy.sh` run on a real throw-away host (a real pull, a real failing image, a real rollback)
+- [x] The Dockerfile installs from `requirements.lock` with hash checking when the file exists, and takes the base image from `BASE_IMAGE` (default tag, digest once pinned); tested with a fake pip
+- [ ] Locked image inputs actually committed: run the `Refresh pins` workflow, commit `requirements.lock`, and put the digest into the Dockerfile `ARG BASE_IMAGE` (the image installs the newest allowed versions until then)
+- [ ] `caddy validate` and `amtool check-config` pass in CI (added in this change, not run yet)
 - [x] Failure tests: solver failure, nonsense or unreadable plans, price problems, planner crashes, junk input, 48 concurrent callers (`tests/unit/test_hardening.py`)
 - [ ] Load test: `scripts/load_test.py` is written but has not been run against a real deployment, so there are no throughput numbers yet
 - [ ] Failure tests still missing: language model down and slow responses end to end

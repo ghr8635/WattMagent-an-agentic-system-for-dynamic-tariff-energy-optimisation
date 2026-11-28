@@ -8,6 +8,7 @@ mypy>=1.10
 pre-commit>=3.7
 bandit>=1.7
 pip-audit>=2.7
+pyyaml>=6
 
 # Installs the project itself (src/ layout) so `import wattmagent` works.
 -e .
