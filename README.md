@@ -9,7 +9,16 @@ and home automation instead of replacing them. Everything runs on assumed applia
 simulated or historical data; nothing has controlled a real home.
 
 You tell it what you need in plain language ("80% by 7am, not before 22:00"). It returns a
-schedule, checks that schedule independently, and explains it in a few sentences.
+schedule, checks that schedule independently, and explains it in a few sentences. A small web
+page served by the API shows the plan, and the advice can be handed to Home Assistant. It is
+**advice only**: nothing in this repository switches a device.
+
+![The web page on synthetic demo prices: price chart with planned hours shaded, plan timeline, planned energy, battery and tank state, decision log](docs/img/ui-light.png)
+
+*The web page, run on **invented** demo prices (the banner says so) with the real planner and the
+example battery household. Dark theme and phone width: `docs/img/ui-dark.png`, `docs/img/ui-phone.png`.
+Try it yourself in a few minutes: `docs/demo.md`. What this project proves and what it does not:
+`docs/portfolio.md`.*
 
 ## Design principle
 
@@ -35,6 +44,82 @@ schedule, checks that schedule independently, and explains it in a few sentences
 - **Verifier and fallback:** every plan is re-checked by separate code (target reached, power
   limits, plug-in hours, battery state, cost against the baseline). If a plan fails, or prices
   are stale or missing, the safe fallback is used. Every decision is written to an audit log.
+
+## Architecture
+
+Four views of the same system. Each box is a module in `src/wattmagent`.
+
+**1. Request path**
+
+```mermaid
+flowchart LR
+  U[Client or web page] -->|X-API-Key| A[API: key, rate limit, idempotency]
+  A --> S[PlanService]
+  S --> L[Language layer: rules, optional LLM]
+  L --> V[Validate: bounds, rounding]
+  V --> O[MILP optimiser]
+  O --> W[Independent verifier]
+  W -->|pass| E[Explain]
+  W -->|fail or stale prices| F[Safe fallback]
+  F --> E
+  E --> U
+  W --> AU[(Audit log)]
+  F --> AU
+```
+
+**2. Data and planning**
+
+```mermaid
+flowchart LR
+  SM[SMARD day-ahead prices] --> P[Price provider]
+  CSV[Price CSV] --> P
+  P --> C[AgentContext: prices, fetch time, time zone]
+  H[Household TOML: cycles, tank, battery, fixed loads] --> I[Day inputs]
+  C --> I
+  I --> M[MILP, HiGHS, 10 s limit]
+  M --> PL[Plan]
+  PL --> SIM[Simulators: battery, tank, bill]
+```
+
+**3. Safety layer**
+
+```mermaid
+flowchart TB
+  PL[Plan] --> FR{Prices fresh and complete?}
+  FR -->|no| FB[Run-immediately fallback]
+  FR -->|yes| VR{Verifier: windows, power limits, battery and tank state, cost vs baseline}
+  VR -->|fail| FB
+  VR -->|pass| OK[Plan accepted]
+  FB --> AUD[(Audit record)]
+  OK --> AUD
+  FB -.->|nothing safe| X[Request refused]
+```
+
+**4. Deployment**
+
+```mermaid
+flowchart LR
+  B[Browser or client] --> CY[Caddy: TLS, /metrics hidden]
+  CY --> AP[API container, non-root, read-only]
+  AP --> ST[(SQLite state file, one host)]
+  AP --> AL[(Audit JSONL)]
+  PR[Prometheus, optional profile] -->|scrape /metrics| AP
+  PR --> RU[Alert rules, tested in CI]
+```
+
+## Web page
+
+The API serves a small page at `/ui`: a request box (calls `POST /v1/plans`), the day-ahead price with the planned hours shaded, a timeline per appliance, tank and battery, planned energy by hour, simulated battery and tank state, and the recent decisions from the audit log. It is plain HTML, CSS and JavaScript with no framework, build step or CDN, and a strict Content-Security-Policy. The API key is typed into the page and held in memory only. It needs a household file (`WATTMAGENT_HOUSEHOLD_FILE`).
+
+**Bars are planned, not measured.** If you set `WATTMAGENT_HA_URL`, `WATTMAGENT_HA_TOKEN` and `WATTMAGENT_HA_ENERGY_ENTITY` (a cumulative kWh sensor), the page overlays measured hourly energy from Home Assistant history as dots. That read is read-only, unverified on a real instance, and the two are not expected to match (the plan uses a fixed base-load profile and assumed appliances). Prices are wholesale only. The heat pump and solar are not part of the page's plan (no verified weather forecast). To try it with invented prices, labelled on the page: `python scripts/demo_prices.py data/demo_prices.csv`, then see `docs/web-ui.md`.
+
+## Home Assistant (advice mode)
+
+Plans can be published to Home Assistant as advice only: a sensor and an event with an expiry on every item. It calls no Home Assistant service and cannot switch a device; dry run is the default. Tested against a fake server, **not yet against a real Home Assistant**. See docs/home-assistant.md.
+
+## Scheduled publishing
+
+`python -m wattmagent.integrations.publisher` plans at the local times you set (for example shortly after the day-ahead prices come out) and publishes the advice to Home Assistant. It is a dry run unless the config says `publish = true`, it publishes advice only (no service call), it has a kill switch (a stop file), runs each slot once, retries briefly, has a daily cap and never replaces a still-valid advice with a fallback. See `docs/home-assistant.md` and `config/publisher.example.toml`. Not run unattended for days or on a real instance yet.
 
 ## Status
 
@@ -171,14 +256,14 @@ but predates a solar-timing fix and is being rerun.
 - Base load is synthetic; cost figures use wholesale prices unless a tariff file is given.
 - Household plans through the API cover cycles, tank and battery; the heat pump, solar and hourly replanning are command-line and backtest only.
 - Appliance results are synthetic or assumption-based; no real forecast source is wired in.
-- Image and dependency versions are not locked (no lockfile, no base-image digest yet).
+- The image can install from a hash-checked lockfile and a pinned base image, but neither is committed yet (`docs/deploy.md`).
 
 ## Documentation
 
 `docs/architecture.md` (modules and decisions), `docs/optimiser.md`, `docs/safety.md`,
 `docs/agent.md` (language backends), `docs/replanning.md`, `docs/api.md`,
 `docs/observability.md`, `docs/web-ui.md`, `docs/deploy.md`, `docs/data.md`, `docs/tariff.md`,
-`docs/results.md`, `docs/appliances.md`, `docs/local-models.md`, and the open work in `docs/production-checklist.md`.
+`docs/results.md`, `docs/appliances.md`, `docs/local-models.md`, `docs/home-assistant.md`, `docs/runbook.md`, `docs/demo.md` (a walkthrough), `docs/portfolio.md` (what this shows and what it does not), and the open work in `docs/production-checklist.md`.
 
 ## Data credit
 
@@ -193,80 +278,3 @@ Weather data: [Open-Meteo.com](https://open-meteo.com), licensed CC BY 4.0.
 - Every number in this README comes from a script in this repository.
 - External calls sit behind interfaces; unit tests use fakes and need no network.
 - Simulated and synthetic results are always labelled as such.
-
-## Scheduled publishing
-
-`python -m wattmagent.integrations.publisher` plans at the local times you set (for example shortly after the day-ahead prices come out) and publishes the advice to Home Assistant. It is a dry run unless the config says `publish = true`, it publishes advice only (no service call), it has a kill switch (a stop file), runs each slot once, retries briefly, has a daily cap and never replaces a still-valid advice with a fallback. See `docs/home-assistant.md` and `config/publisher.example.toml`. Not run unattended for days or on a real instance yet.
-
-## Web page
-
-The API serves a small page at `/ui`: a request box (calls `POST /v1/plans`), the day-ahead price with the planned hours shaded, a timeline per appliance, tank and battery, planned energy by hour, simulated battery and tank state, and the recent decisions from the audit log. It is plain HTML, CSS and JavaScript with no framework, build step or CDN, and a strict Content-Security-Policy. The API key is typed into the page and held in memory only. It needs a household file (`WATTMAGENT_HOUSEHOLD_FILE`).
-
-**Bars are planned, not measured.** If you set `WATTMAGENT_HA_URL`, `WATTMAGENT_HA_TOKEN` and `WATTMAGENT_HA_ENERGY_ENTITY` (a cumulative kWh sensor), the page overlays measured hourly energy from Home Assistant history as dots. That read is read-only, unverified on a real instance, and the two are not expected to match (the plan uses a fixed base-load profile and assumed appliances). Prices are wholesale only. The heat pump and solar are not part of the page's plan (no verified weather forecast). To try it with invented prices, labelled on the page: `python scripts/demo_prices.py data/demo_prices.csv`, then see `docs/web-ui.md`.
-
-## Architecture
-
-Four views of the same system. Each box is a module in `src/wattmagent`.
-
-**1. Request path**
-
-```mermaid
-flowchart LR
-  U[Client or web page] -->|X-API-Key| A[API: key, rate limit, idempotency]
-  A --> S[PlanService]
-  S --> L[Language layer: rules, optional LLM]
-  L --> V[Validate: bounds, rounding]
-  V --> O[MILP optimiser]
-  O --> W[Independent verifier]
-  W -->|pass| E[Explain]
-  W -->|fail or stale prices| F[Safe fallback]
-  F --> E
-  E --> U
-  W --> AU[(Audit log)]
-  F --> AU
-```
-
-**2. Data and planning**
-
-```mermaid
-flowchart LR
-  SM[SMARD day-ahead prices] --> P[Price provider]
-  CSV[Price CSV] --> P
-  P --> C[AgentContext: prices, fetch time, time zone]
-  H[Household TOML: cycles, tank, battery, fixed loads] --> I[Day inputs]
-  C --> I
-  I --> M[MILP, HiGHS, 10 s limit]
-  M --> PL[Plan]
-  PL --> SIM[Simulators: battery, tank, bill]
-```
-
-**3. Safety layer**
-
-```mermaid
-flowchart TB
-  PL[Plan] --> FR{Prices fresh and complete?}
-  FR -->|no| FB[Run-immediately fallback]
-  FR -->|yes| VR{Verifier: windows, power limits, battery and tank state, cost vs baseline}
-  VR -->|fail| FB
-  VR -->|pass| OK[Plan accepted]
-  FB --> AUD[(Audit record)]
-  OK --> AUD
-  FB -.->|nothing safe| X[Request refused]
-```
-
-**4. Deployment**
-
-```mermaid
-flowchart LR
-  B[Browser or client] --> CY[Caddy: TLS, /metrics hidden]
-  CY --> AP[API container, non-root, read-only]
-  AP --> ST[(SQLite state file, one host)]
-  AP --> AL[(Audit JSONL)]
-  PR[Prometheus, optional profile] -->|scrape /metrics| AP
-  PR --> RU[Alert rules, tested in CI]
-```
-
-## Home Assistant (advice mode)
-
-Plans can be published to Home Assistant as advice only: a sensor and an event with an expiry on every item. It calls no Home Assistant service and cannot switch a device; dry run is the default. Tested against a fake server, **not yet against a real Home Assistant**. See docs/home-assistant.md.
-
