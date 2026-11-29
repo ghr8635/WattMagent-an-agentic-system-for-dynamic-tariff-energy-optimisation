@@ -66,6 +66,21 @@ CASES: list[tuple[str, dict[str, tuple[time | None, time | None]]]] = [
     ("DISHWASHER BEFORE 6PM", {"dishwasher": (T(18), None)}),
     ("dishwasher until midnight", {"dishwasher": (T(0), None)}),
     ("washing machine from 8am until 4pm", {"washing_machine": (T(16), T(8))}),
+    ("run the dishwasher between 7pm and midnight", {"dishwasher": (T(0), T(19))}),
+    ("dishwasher between 3pm and 4pm", {"dishwasher": (T(16), T(15))}),
+    ("Dishwasher BETWEEN 7 in the evening AND 10pm", {"dishwasher": (T(22), T(19))}),
+    (
+        "dishwasher between 6pm and 10pm and washing machine before noon",
+        {"dishwasher": (T(22), T(18)), "washing_machine": (T(12), None)},
+    ),
+    (
+        "washer and dishwasher between 1pm and 5pm",
+        {"washing_machine": (T(17), T(13)), "dishwasher": (T(17), T(13))},
+    ),
+    (
+        "dishwasher between 6pm and 10pm, washing machine by 9am",
+        {"dishwasher": (T(22), T(18)), "washing_machine": (T(9), None)},
+    ),
 ]
 
 
@@ -75,6 +90,13 @@ def test_parser_cases(text: str, expected: dict[str, tuple[time | None, time | N
     got = {a.entry.name: (a.deadline, a.earliest) for a in parsed.asks}
     assert got == expected
     assert not parsed.ambiguous and not parsed.mentions_ev
+
+
+def test_between_without_two_times_is_left_alone() -> None:
+    # "between the dishwasher and the dryer" names appliances, not a window
+    parsed = parse_appliance_request("run the dishwasher and the dryer between 7pm", HOUSEHOLD)
+    got = {a.entry.name: (a.deadline, a.earliest) for a in parsed.asks}
+    assert got == {"dishwasher": (T(19), None), "tumble_dryer_heat_pump": (T(19), None)}
 
 
 def test_parser_finds_nothing_in_other_requests() -> None:

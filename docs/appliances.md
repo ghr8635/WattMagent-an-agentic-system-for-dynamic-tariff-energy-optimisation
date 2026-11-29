@@ -286,7 +286,10 @@ About 12 solves a day (one per hour, skipped when the plan stands) cost a few se
 
 `wattmagent.appliances.agent.run_appliance_agent` and `POST /v1/plans` (see `docs/api.md`) turn
 "run the dishwasher before 8pm" into a verified plan. The parser (`appliances/request.py`) is
-deterministic and reuses the charging parser's time rules; 18 labelled phrasings are tested.
+deterministic and reuses the charging parser's time rules; the labelled phrasings it must read
+are listed in `tests/unit/test_appliance_agent.py`. It understands deadlines ("before", "by",
+"until"), earliest starts ("after", "not before", "from") and "between 7pm and midnight" (both).
+The charging parser does not yet read "between X and Y".
 The appliance names come from the household file and the catalogue, so adding a catalogue
 entry teaches the parser its name without code (everyday aliases for washer, dishwasher and
 dryer are built in). The request names cycles; a tank or battery in the household is planned alongside (prices only, no weather), the heat pump and solar are not. Limits: English only, no exact start times ("start at 6pm" is

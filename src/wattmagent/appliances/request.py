@@ -2,9 +2,9 @@
 
 Deterministic, like the default charging parser: it finds which household appliances the text
 names, and for each a deadline ("before", "by", "until", "done by") and/or an earliest start
-("after", "not before", "from"). Times reuse the charging parser's rules, so spoken forms
-("half past five", "6 in the evening") work the same way. Anything the text does not say is
-``None``; ``agent.py`` decides what that means.
+("after", "not before", "from"); "between 7pm and 10pm" means both. Times reuse the charging
+parser's rules, so spoken forms ("half past five", "6 in the evening") work the same way.
+Anything the text does not say is ``None``; ``agent.py`` decides what that means.
 
 A time with no cue word ("at 6pm") is read as a deadline, exactly as for charging.
 """
@@ -31,6 +31,25 @@ _EXTRA_ALIASES: dict[str, tuple[str, ...]] = {
     "tumble_dryer": ("dryer", "drier", "tumble drier"),
 }
 _EV_WORDS = re.compile(r"\b(car|ev|vehicle|charge|charging|charged|battery)\b|%|percent", re.I)
+
+
+# "between 7pm and midnight": the clause splitter cuts at "and", which would leave "7pm" and
+# "midnight" as two unrelated times (the second one a deadline, the first lost). Rewritten to
+# "after 7pm, before midnight" it means what the person said. Only when both sides hold a time.
+_BETWEEN = re.compile(r"\bbetween\b([^,.;]+?)\band\b([^,.;]+?)(?=[,.;]|\bbut\b|\band\b|$)")
+
+
+def _rewrite_between(low: str) -> str:
+    def swap(m: re.Match[str]) -> str:
+        first, second = m.group(1).strip(), m.group(2).strip()
+        if find_clock_times(first) and find_clock_times(second):
+            trailing = m.group(2)[
+                len(m.group(2).rstrip()) :
+            ]  # keep the space before a following "and"
+            return f"after {first}, before {second}{trailing}"
+        return m.group(0)
+
+    return _BETWEEN.sub(swap, low)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +112,7 @@ def mentions_appliance(text: str, household: Household) -> bool:
 
 
 def parse_appliance_request(text: str, household: Household) -> ParsedApplianceRequest:
-    low = normalise_text(text)
+    low = _rewrite_between(normalise_text(text))
     table = _alias_table(household)
     asks: dict[str, ApplianceAsk] = {}
     ambiguous: list[str] = []
