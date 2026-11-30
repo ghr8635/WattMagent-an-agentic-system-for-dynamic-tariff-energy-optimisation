@@ -70,6 +70,10 @@ def build_facts(
         "start_percent": round(inputs.ev.arrival_soc * 100),
         "ready_by": f"{depart_at.astimezone(tz):%H:%M}",
         "charge_windows": _windows(starts, plan.ev_kw, tz),
+        # the same hours as timezone-aware ISO stamps, for programs (the windows are local text)
+        "charge_at": [
+            t.isoformat() for t, kw in zip(starts, plan.ev_kw, strict=True) if kw > _MIN_KW
+        ],
         "ev_grid_kwh": round(sum(plan.ev_kw), 1),
         "ev_cost_eur": round(ev_cost, 2) if prices_ok else None,
         "saving_eur": round(saving, 2) if saving is not None else None,

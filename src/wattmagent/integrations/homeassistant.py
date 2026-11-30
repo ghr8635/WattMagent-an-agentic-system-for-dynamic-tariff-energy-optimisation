@@ -123,9 +123,21 @@ def build_advice(body: Mapping[str, Any], now: datetime) -> Advice:
     if facts.get("tank_heating_at"):
         items.append(_hours_item("hot_water_tank", "heat", facts["tank_heating_at"]))
 
+    ev_hours = facts.get("charge_at")
+    if isinstance(ev_hours, Sequence) and not isinstance(ev_hours, str) and ev_hours:
+        item = _hours_item("ev", "charge", ev_hours)
+        item["target_percent"] = facts.get("target_percent")
+        item["start_percent"] = facts.get("start_percent")
+        item["ready_by"] = facts.get("ready_by")
+        # "Current charge unknown; assuming 30%" and the like travel with the advice
+        item["notes"] = [str(n)[:200] for n in (facts.get("notes") or [])][:3]
+        items.append(item)
+
     items = items[:MAX_ITEMS]
     expiries = [_aware(i["expires_at"]) for i in items]
-    state = "ready" if body.get("decision") == "optimised" else "fallback"
+    # an EV request the charger cannot meet is still the best effort, but it is not "ready"
+    good = body.get("decision") == "optimised" and facts.get("request_satisfied") is not False
+    state = "ready" if good else "fallback"
     attributes = {**base, "items": items}
     attributes["valid_until"] = max(expiries).isoformat() if expiries else None
     attributes["price_basis"] = facts.get("price_basis")
