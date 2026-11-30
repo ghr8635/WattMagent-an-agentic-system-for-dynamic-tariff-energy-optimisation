@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from tests.unit.test_homeassistant import PLAIN, body_for
+from tests.unit.test_homeassistant import PLAIN, body_for, ev_body
 from wattmagent.integrations.homeassistant import Advice, PublishError
 from wattmagent.integrations.publisher import (
     MAX_ATTEMPTS,
@@ -426,3 +426,14 @@ def test_the_fetch_maps_errors_and_never_follows_a_redirect() -> None:
     assert target.requests == []
     with pytest.raises(PublishError, match="could not reach"):
         make_fetch("http://127.0.0.1:9", "api-key-123")("x", "idem-key-1234")
+
+
+def test_an_ev_job_publishes_a_charge_item_with_its_assumption_note() -> None:
+    api, sink, state = Api(), Sink(), State()
+    api.body = ev_body()
+    out = run_once(at(14, 20), config(publish=True), state, api, sink)
+    assert out[0].status == "done"
+    advice, dry = sink.sent[0]
+    (item,) = advice.items
+    assert item["kind"] == "ev" and dry is False and any("assuming" in n for n in item["notes"])
+    assert state.valid_until == item["hours"][-1]  # a later fallback will not overwrite this

@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,16 @@ def body_for(text: str, household: Any, **kw: Any) -> dict[str, Any]:
         "facts": resp.facts,
         "request_id": resp.request_id,
     }
+
+
+def ev_body(text: str = "charge to 80% by 7am, not before 22:00") -> dict[str, Any]:
+    """A real EV answer, planned by the API service on its fixed test prices."""
+    import tempfile
+
+    from tests.unit.test_api_core import fresh_service
+
+    _, body = fresh_service(Path(tempfile.mkdtemp())).plan(text, "ev-1", owner="x")
+    return body
 
 
 # --- a fake server ----------------------------------------------------------------------------
@@ -422,3 +432,58 @@ def test_the_command_line_rejects_a_bad_saved_file(
     assert ha.main(["--from-file", str(bad)], env={}) == 1
     assert ha.main(["--from-file", str(tmp_path / "missing.json")], env={}) == 1
     assert "error:" in capsys.readouterr().err
+
+
+# --- EV charging as advice --------------------------------------------------------------------
+
+
+def test_an_ev_plan_becomes_a_charge_item_with_hours_and_its_assumptions() -> None:
+    from tests.unit.test_api_core import NOW as API_NOW
+
+    body = ev_body()
+    advice = build_advice(body, API_NOW)
+    (item,) = advice.items
+    assert advice.state == "ready" and item["kind"] == "ev" and item["action"] == "charge"
+    assert item["target_percent"] == 80 and item["ready_by"] == "07:00"
+    assert item["hours"] == sorted(item["hours"]) and len(item["hours"]) == 3
+    assert all(datetime.fromisoformat(h).utcoffset() is not None for h in item["hours"])
+    assert item["expires_at"] == item["hours"][-1] == advice.attributes["valid_until"]
+    # the assumed starting charge must not be lost on the way to Home Assistant
+    assert any("assuming 30%" in n for n in item["notes"])
+    assert advice.attributes["actuation"] is False
+
+
+def test_the_ev_hours_match_the_windows_the_person_is_told() -> None:
+    facts = ev_body()["facts"]
+    assert (
+        facts["charge_windows"] == ["02:00-04:00", "06:00-07:00"] and len(facts["charge_at"]) == 3
+    )
+    # 02:00 and 03:00 local, then 06:00: Berlin is UTC+1 on that day
+    assert [datetime.fromisoformat(h).astimezone(UTC).hour for h in facts["charge_at"]] == [1, 2, 5]
+
+
+def test_an_ev_request_the_charger_cannot_meet_is_not_ready_advice() -> None:
+    from tests.unit.test_api_core import NOW as API_NOW
+
+    body = ev_body()
+    body["facts"] = {**body["facts"], "request_satisfied": False}
+    assert build_advice(body, API_NOW).state == "fallback"
+
+
+def test_an_ev_answer_with_no_charging_hours_makes_no_item() -> None:
+    from tests.unit.test_api_core import NOW as API_NOW
+
+    body = ev_body()
+    body["facts"] = {**body["facts"], "charge_at": []}
+    assert build_advice(body, API_NOW).state == "no_plan"
+    body["facts"] = {**body["facts"], "charge_at": "02:00"}  # a text, not a list: ignored
+    assert build_advice(body, API_NOW).items == []
+
+
+def test_ev_notes_are_bounded() -> None:
+    from tests.unit.test_api_core import NOW as API_NOW
+
+    body = ev_body()
+    body["facts"] = {**body["facts"], "notes": ["x" * 500] * 9}
+    (item,) = build_advice(body, API_NOW).items
+    assert len(item["notes"]) == 3 and all(len(n) == 200 for n in item["notes"])

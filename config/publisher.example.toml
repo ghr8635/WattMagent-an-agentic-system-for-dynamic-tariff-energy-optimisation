@@ -11,6 +11,13 @@ name = "dishwasher-evening"
 text = "run the dishwasher between 7pm and midnight"
 at = ["14:10", "18:30"]
 
+# An EV charge. Say the target and the deadline; if the car's current charge is not in the text the
+# planner assumes 30% and the advice carries that note. Remove the leading # to use it.
+# [[job]]
+# name = "ev-night"
+# text = "charge to 80% by 7am"
+# at = ["14:20"]
+
 [[job]]
 name = "washing-day"
 text = "run the washing machine before 6pm"
