@@ -204,10 +204,46 @@ def normalise_text(text: str) -> str:
     return _normalise(text)
 
 
+# "between 7pm and midnight": the clause splitter cuts at "and", which would leave "7pm" and
+# "midnight" as two unrelated times (the second one a deadline, the first lost). Rewritten to
+# "after 7pm, before midnight" it means what the person said. Only when both sides hold a time.
+_BETWEEN = re.compile(r"\bbetween\b([^,.;]+?)\band\b([^,.;]+?)(?=[,.;]|\bbut\b|\band\b|$)")
+
+# "from 60% to 80%" and "60% to 80%": the first is the charge now, the second the target. Two
+# different percentages used to be read as two targets, and the request was sent back unanswered.
+_PCT_NUM = r"(\d{1,3}(?:[.,]\d+)?)\s*(?:%|percent|per cent)"
+_PCT_RANGE = re.compile(rf"\b(?:from\s+)?{_PCT_NUM}\s*(?:to|up to|until|till)\s+{_PCT_NUM}", re.I)
+
+
+def rewrite_between(low: str) -> str:
+    """ "between 7pm and 10pm" becomes "after 7pm, before 10pm" (needs a time on both sides)."""
+
+    def swap(m: re.Match[str]) -> str:
+        first, second = m.group(1).strip(), m.group(2).strip()
+        if find_clock_times(first) and find_clock_times(second):
+            # keep the space that followed, so a later "and" is still a separate word
+            trailing = m.group(2)[len(m.group(2).rstrip()) :]
+            return f"after {first}, before {second}{trailing}"
+        return m.group(0)
+
+    return _BETWEEN.sub(swap, low)
+
+
+def _split_percent_range(low: str) -> tuple[str, float | None, float | None]:
+    """Take "from A% to B%" out of the text: (text without it, A, B). A must be below B."""
+    m = _PCT_RANGE.search(low)
+    if m is None:
+        return low, None, None
+    first, second = (float(g.replace(",", ".")) for g in m.groups())
+    if not 0 <= first < second <= 100:
+        return low, None, None  # "80% to 60%" is not a charge: leave it for the normal rules
+    return low[: m.start()] + " " + low[m.end() :], first, second
+
+
 def parse_with_rules(text: str) -> ParsedRequest:
-    low = _normalise(text)
-    current: float | None = None
-    targets: set[float] = set()
+    low, range_start, range_target = _split_percent_range(rewrite_between(_normalise(text)))
+    current: float | None = range_start
+    targets: set[float] = set() if range_target is None else {range_target}
     for m in _PCT.finditer(low):
         value = float(m.group(1).replace(",", "."))
         before = low[max(0, m.start() - 25) : m.start()]
