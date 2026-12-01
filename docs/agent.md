@@ -85,6 +85,13 @@ If the model is out of credits or the token is rejected, it is called at most on
 parser, so this is a regression guard, not a measure of accuracy on real users' wording. The
 model parser has no real-model evaluation yet (tests use a scripted fake model).
 
+## What the rule parser reads
+Target ("to 80%", "80% by 7am"), a start charge ("currently 40%", "from 60% to 80%"), a departure
+("by 7am", "ready at 06:00"), an earliest start ("not before 22:00", "after 23:00") and a window
+("between 10pm and 6am", read as after 10pm and before 6am). A backwards percentage range, two
+different targets, or a number with no cue is asked about, not guessed. The cases for these are in
+`tests/unit/test_agent.py` (the 30 labelled evaluation cases above are unchanged).
+
 ## Not done yet
 Triggering replans by itself (replanning on request exists, see docs/replanning.md and
 docs/api.md), a conversation memory, and execution on devices.

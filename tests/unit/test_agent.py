@@ -83,6 +83,18 @@ def deps(llm: FakeLLM | None = None, **kw: object) -> AgentDeps:
         ("charge it", None, None, None, None),
         ("80% or 90% by 7", None, time(7, 0), None, None),  # two targets: ask, do not guess
         ("charge at 11 kW for 3 hours", None, None, None, None),  # numbers that are not times
+        # a start charge and a target in one phrase
+        ("charge from 60% to 80% by 7am", 80, time(7, 0), None, 60),
+        ("charge from 60 percent to 80 percent by 7am", 80, time(7, 0), None, 60),
+        ("car is 60% to 80% by 7am, not before 22:00", 80, time(7, 0), time(22, 0), 60),
+        ("charge from 0% to 100% by 7am", 100, time(7, 0), None, 0),
+        ("from 80% to 60% by 7am", None, time(7, 0), None, None),  # backwards: ask, do not guess
+        ("from 60% to 60% by 7am", 60, time(7, 0), None, None),  # no range: one target
+        # a window with both ends
+        ("80% between 10pm and 6am", 80, time(6, 0), time(22, 0), None),
+        ("charge from 40% to 90% between 11pm and 7:30am", 90, time(7, 30), time(23, 0), 40),
+        ("80% between 22:00 and 06:00", 80, time(6, 0), time(22, 0), None),
+        ("80% by 7am between 60% and 90%", None, time(7, 0), None, None),  # no times: left alone
     ],
 )
 def test_rule_parser_examples(text, target, depart, earliest, current) -> None:  # type: ignore[no-untyped-def]

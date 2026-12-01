@@ -165,3 +165,30 @@ def test_provider_reloads_when_the_file_changes(tmp_path: Path) -> None:
     write_prices(csv, days=4)
     os.utime(csv, (NOW.timestamp(), NOW.timestamp()))
     assert len(provider.get().prices) > len(first.prices)
+
+
+def test_a_start_charge_in_the_request_is_used_and_not_assumed(tmp_path: Path) -> None:
+    svc = fresh_service(tmp_path)
+    _, body = svc.plan("charge from 60% to 80% by 7am", "r-range", owner="a")
+    facts = body["facts"]
+    assert body["status"] == "planned"
+    assert (facts["start_percent"], facts["target_percent"]) == (60, 80)
+    assert not any("assuming" in n for n in facts["notes"])  # nothing was left unsaid
+    _, plain = svc.plan("charge to 80% by 7am", "r-plain", owner="a")
+    assert plain["facts"]["start_percent"] == 30 and any(
+        "assuming 30%" in n for n in plain["facts"]["notes"]
+    )
+    assert (
+        facts["ev_grid_kwh"] < plain["facts"]["ev_grid_kwh"]
+    )  # less to add from 60% than from 30%
+
+
+def test_a_window_with_both_ends_limits_the_charging_hours(tmp_path: Path) -> None:
+    svc = fresh_service(tmp_path)
+    _, body = svc.plan("charge to 80% between 11pm and 6am", "r-win", owner="a")
+    assert body["status"] == "planned"
+    hours = [
+        datetime.fromisoformat(h).astimezone(ZoneInfo("Europe/Berlin")).hour
+        for h in body["facts"]["charge_at"]
+    ]
+    assert hours and all(h >= 23 or h < 6 for h in hours)

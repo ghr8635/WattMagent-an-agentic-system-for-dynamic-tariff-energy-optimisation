@@ -102,8 +102,9 @@ planner assumes 30% and says so, and that note travels with the advice, so a cha
 assumed starting point is never shown as if it were known. Like the battery and tank, the item
 expires at its last charging hour. If the charger cannot reach the target in time, the advice state
 is `fallback`, not `ready`. The plan comes from the same optimiser and verifier; nothing starts a
-charger. The charging parser does not yet read a start charge ("from 60% to 80%") or "between X and
-Y"; say the target and deadline ("80% by 7am").
+charger. The charging parser reads a start charge and a target in one phrase ("from 60% to 80% by 7am";
+a backwards range such as "80% to 60%" is asked about, not guessed) and a window ("between 10pm and
+6am"). If the current charge is still not in the text, the 30% assumption and its note remain.
 
 ## Reading measured consumption (history, read-only)
 
