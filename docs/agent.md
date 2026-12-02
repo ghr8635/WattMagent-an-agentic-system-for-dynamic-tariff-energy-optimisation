@@ -80,7 +80,7 @@ the run on 2026-10-29 confirmed, but the **real-model path is unverified**. Opti
 If the model is out of credits or the token is rejected, it is called at most once per request.
 
 ## Evaluation
-`src/wattmagent/graph/eval_cases.py` holds 30 labelled requests; CI fails if the rule parser drops below
+`src/wattmagent/graph/eval_cases.py` holds 40 labelled requests; CI fails if the rule parser drops below
 90% of cases fully right or 95% of fields. **Caveat:** the cases were written together with the
 parser, so this is a regression guard, not a measure of accuracy on real users' wording. The
 model parser has no real-model evaluation yet (tests use a scripted fake model).
@@ -90,7 +90,7 @@ Target ("to 80%", "80% by 7am"), a start charge ("currently 40%", "from 60% to 8
 ("by 7am", "ready at 06:00"), an earliest start ("not before 22:00", "after 23:00") and a window
 ("between 10pm and 6am", read as after 10pm and before 6am). A backwards percentage range, two
 different targets, or a number with no cue is asked about, not guessed. The cases for these are in
-`tests/unit/test_agent.py` (the 30 labelled evaluation cases above are unchanged).
+`tests/unit/test_agent.py` (the 40 labelled evaluation cases above are unchanged).
 
 ## Not done yet
 Triggering replans by itself (replanning on request exists, see docs/replanning.md and

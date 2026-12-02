@@ -34,7 +34,7 @@ Hub page shows this command: `ollama run hf.co/bartowski/Qwen2.5-1.5B-Instruct-G
 - A small model on a laptop CPU is slow (seconds per answer) and sometimes wrong. That is
   acceptable here: its parse is checked against the text and the validator, and a failed or
   rejected reply falls back to the rules; its wording is checked for invented numbers.
-- `--llm-eval` runs the 30 labelled requests through "model first, rules as fallback" and
+- `--llm-eval` runs the 40 labelled requests through "model first, rules as fallback" and
   prints how many were fully right and how many were answered by the model. Use it to compare
   models (a larger one, for example a 3B variant, if your computer copes) with numbers.
 - The result depends on your computer and the model; record the figures you measure in

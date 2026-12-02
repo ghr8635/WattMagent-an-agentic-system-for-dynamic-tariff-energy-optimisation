@@ -65,3 +65,17 @@ def test_the_demo_commands_use_files_that_exist() -> None:
     ):
         assert (ROOT / name).exists(), name
     assert "config/publisher.example.toml" in demo and "scripts/demo_prices.py" in demo
+
+
+def test_every_stated_labelled_case_count_matches_the_case_list() -> None:
+    from wattmagent.graph.eval_cases import CASES
+
+    texts = {p.name: p.read_text("utf-8") for p in [ROOT / "README.md", *DOCS]}
+    found = [
+        (name, int(n))
+        for name, text in texts.items()
+        for n in re.findall(r"\b(\d+)\s+labelled\b", text)
+    ]
+    assert found, "no stated counts found; the check would pass for nothing"
+    wrong = [(name, n) for name, n in found if n != len(CASES)]
+    assert not wrong, f"stale counts (the list has {len(CASES)}): {wrong}"
