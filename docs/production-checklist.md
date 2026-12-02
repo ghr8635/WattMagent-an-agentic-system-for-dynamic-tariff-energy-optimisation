@@ -60,7 +60,7 @@ real customers or devices.
 - [ ] Backup and restore of state, alerting plan
 
 ### Quality gates
-- [x] Evaluation set in CI with thresholds for the request parser (30 labelled cases; regression guard only)
+- [x] Evaluation set in CI with thresholds for the request parser (40 labelled cases; regression guard only)
 - [ ] Evaluation of the real model parser and explanations (needs the Hugging Face run)
 - [ ] Coverage gate raised as the code base grows (currently 70%)
 
