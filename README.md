@@ -11,7 +11,9 @@ simulated or historical data; nothing has controlled a real home.
 You tell it what you need in plain language ("80% by 7am, not before 22:00"). It returns a
 schedule, checks that schedule independently, and explains it in a few sentences. A small web
 page served by the API shows the plan, and the advice can be handed to Home Assistant. It is
-**advice only**: nothing in this repository switches a device.
+**advice only** today: nothing in this repository switches a real device. The goal is a system
+that runs a home and switches devices itself; the plan, the safety rules and the first step
+(simulated devices) are in `docs/control.md`.
 
 ![The web page on synthetic demo prices: price chart with planned hours shaded, plan timeline, planned energy, battery and tank state, decision log](docs/img/ui-light.png)
 
@@ -147,6 +149,7 @@ Plans can be published to Home Assistant as advice only: a sensor and an event w
 | Fixed loads (fridge, cooking, lighting, TV, standby, home office as hourly profiles), listed per household | done, tested; **illustrative profiles, one shape for every day**, not a forecast (`docs/appliances.md`) |
 | Forecast error measured for the sun (persistence, 3-day mean, blind), cost = same days vs perfect foresight | done, tested; **synthetic weather only**: regret 0.3-0.8% without a battery, 1.7-6.5% with one, likely a lower bound (`docs/appliances.md`); no real forecast source, prices/load/temperature still assumed known |
 | Hourly replanning with a nowcast of the sun, pinned history, time-consistency tested | done, tested; **synthetic weather only**: wins back about 85% of the persistence-forecast regret (`docs/appliances.md`); not run on real data |
+| Simulated devices (EV, battery, hot-water tank, cycle appliances) behind a device interface, commands clamped to the hardware limits | done, tested against the planner's own physics and attacked with broken device code; **nothing decides when to send a command yet** (control loop, safety gate and dashboard are the next steps in `docs/control.md`); all figures are catalogue assumptions |
 | Real forecasts (weather service, load, price publication) | not started; the sun forecast used so far is built from past observations, prices are assumed known, load and temperature are not forecast |
 | Web page served by the API (chat, plan timeline, price chart, planned energy by hour, decision log; light and dark) | done; plain HTML/CSS/JS, strict CSP, key held in browser memory only; data routes sit behind the same key and rate limit; checked in headless Chrome here, **not on a real host or with real data**; shows *planned* energy; measured use can be overlaid from Home Assistant history (next row) (`docs/web-ui.md`) |
 | Measured consumption on the page: read-only Home Assistant history client, hourly energy from a cumulative meter sensor, dots over the planned bars | done, tested against a local fake server only; **never run against a real Home Assistant** (the history reply layout is written from its documentation); off unless `WATTMAGENT_HA_ENERGY_ENTITY` is set (with `WATTMAGENT_HA_URL` and `WATTMAGENT_HA_TOKEN`); no data is stored, an hour is shown only when the meter had readings at both edges |
@@ -263,7 +266,7 @@ but predates a solar-timing fix and is being rerun.
 `docs/architecture.md` (modules and decisions), `docs/optimiser.md`, `docs/safety.md`,
 `docs/agent.md` (language backends), `docs/replanning.md`, `docs/api.md`,
 `docs/observability.md`, `docs/web-ui.md`, `docs/deploy.md`, `docs/data.md`, `docs/tariff.md`,
-`docs/results.md`, `docs/appliances.md`, `docs/local-models.md`, `docs/home-assistant.md`, `docs/runbook.md`, `docs/demo.md` (a walkthrough), `docs/portfolio.md` (what this shows and what it does not), and the open work in `docs/production-checklist.md`.
+`docs/results.md`, `docs/appliances.md`, `docs/local-models.md`, `docs/home-assistant.md`, `docs/control.md` (the plan from advice to control), `docs/runbook.md`, `docs/demo.md` (a walkthrough), `docs/portfolio.md` (what this shows and what it does not), and the open work in `docs/production-checklist.md`.
 
 ## Data credit
 
