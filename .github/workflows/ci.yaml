@@ -60,6 +60,7 @@ jobs:
         with:
           context: .
           file: deploy/Dockerfile
+          build-args: APT_REFRESH=${{ github.run_id }}
           load: true
           tags: wattmagent:ci
           cache-from: type=gha

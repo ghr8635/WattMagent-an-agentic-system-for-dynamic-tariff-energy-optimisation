@@ -24,7 +24,12 @@ RUN python -m venv /opt/venv \
 FROM ${BASE_IMAGE}
 # Pull in Debian security fixes published since the base image was built (the image scan fails
 # on fixed HIGH/CRITICAL findings). Even with a digest this is not byte-for-byte reproducible.
-RUN apt-get update \
+# APT_REFRESH is only here to change the cache key: without it, a build cache (CI keeps one) would
+# reuse an old "upgrade" layer and never see newer fixes. CI passes the run id; a plain local build
+# keeps its cache until you pass a new value (--build-arg APT_REFRESH=$(date +%s)).
+ARG APT_REFRESH=none
+RUN echo "apt refresh: ${APT_REFRESH}" \
+    && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 app
