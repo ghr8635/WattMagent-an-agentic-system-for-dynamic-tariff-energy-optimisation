@@ -133,3 +133,14 @@ def test_the_env_example_lists_the_home_assistant_settings_commented_out() -> No
         "WATTMAGENT_ADVICE_API_KEY",
     ):
         assert re.search(rf"^# {name}=", env, re.M), name  # present, but off by default
+
+
+def test_the_security_upgrade_layer_cannot_be_served_from_a_stale_build_cache() -> None:
+    """A cached 'apt-get upgrade' layer once hid a fixed OpenSSL finding from the image scan."""
+    final = DOCKERFILE.split("\nFROM ${BASE_IMAGE}\n", 1)[1]
+    arg = final.index("ARG APT_REFRESH")
+    run = final.index('RUN echo "apt refresh: ${APT_REFRESH}"')
+    assert arg < run < final.index("apt-get upgrade")
+    for name in ("ci.yaml", "release.yaml"):
+        text = (ROOT / ".github" / "workflows" / name).read_text("utf-8")
+        assert "build-args: APT_REFRESH=${{ github.run_id }}" in text, name

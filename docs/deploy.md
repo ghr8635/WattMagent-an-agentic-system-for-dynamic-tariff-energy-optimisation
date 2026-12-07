@@ -74,6 +74,18 @@ The lock is made for Linux and Python 3.12, which is what the image is. The buil
 (hatchling) is still fetched unpinned while building the project. Refresh both pins on a schedule
 you can keep, and rebuild when the base image gets security fixes.
 
+## Security fixes in the image
+
+The last stage runs `apt-get upgrade` so Debian fixes published after the base image was built are
+included, and the CI image scan fails on any fixed HIGH or CRITICAL finding. A build cache can hide
+newer fixes: on 2026-12-07 the scan failed on six OpenSSL findings although a fixed package existed,
+most likely because CI reused an old cached upgrade layer. The Dockerfile now takes `APT_REFRESH`
+(a value that only changes the cache key); CI and the release workflow pass the run id, so every run
+upgrades afresh. For a local build use `--build-arg APT_REFRESH=$(date +%s)`. If a scan still fails
+with "fixed" findings after this, the Debian mirror has not published the fix yet: rerun later
+rather than ignoring the finding. This change was **not built here** (no Docker daemon in my
+sandbox); CI is the first real build of it.
+
 ## Known gaps (also in docs/production-checklist.md)
 
 - The lockfile and digest are supported but not committed yet (see above).
