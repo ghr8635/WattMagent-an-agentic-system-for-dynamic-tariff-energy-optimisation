@@ -76,6 +76,26 @@ class Fleet:
     def snapshot(self) -> dict[str, dict[str, Any]]:
         return {d.id: d.snapshot() for d in self._devices.values()}
 
+    def current_kw(self) -> dict[str, float]:
+        """What each device draws right now (battery: negative while discharging)."""
+        return {i: float(s.get("power_kw", 0.0)) for i, s in self.snapshot().items()}
+
+    def start_kw(self) -> dict[str, float]:
+        """What each cycle appliance would draw in the first hour of its programme."""
+        return {
+            d.id: d.spec.profile_kw[0]
+            for d in self._devices.values()
+            if isinstance(d, SimulatedCycle)
+        }
+
+    def safe_off_commands(self) -> list[Command]:
+        """Switch off everything that can be switched off. A running programme cannot be paused."""
+        return [
+            Command.power(d.id, 0.0)
+            for d in self._devices.values()
+            if not isinstance(d, SimulatedCycle)
+        ]
+
 
 def fleet_from_household(household: Household, ev: EVSpec | None = None) -> Fleet:
     """Simulated devices for what a household file lists. ``ev`` adds a car (id ``ev``).

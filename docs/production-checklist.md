@@ -67,7 +67,9 @@ real customers or devices.
 ### Privacy
 - [ ] No personal data in logs; minimal data stored; retention documented
 - [x] Home Assistant advice mode: plans published as advice only (no service call, own entities and events only, dry run by default, expiry on every item, token never shown), tested against a fake server (`docs/home-assistant.md`)
-- [ ] Verified against a real Home Assistant; a scheduled publisher; automatic control (not built on purpose, needs opt-in, per-device limits and a kill switch)
+- [ ] Verified against a real Home Assistant (advice mode and the scheduled publisher are built; neither has run against a real instance)
+- [x] Control loop with a safety gate (kill switch, allow list, power caps, switch-on limit, grid limit) on simulated devices (`docs/control.md`)
+- [ ] Control of real devices: opt-in per device, only after weeks of advice mode, with the same gate; a timer for the loop; live prices for it; replanning during the day
 
 ## Web page
 
