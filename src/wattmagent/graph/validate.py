@@ -54,7 +54,12 @@ def validate_request(
     notes: list[str] = []
 
     target = parsed.target_percent
-    if target is None:
+    if parsed.ambiguous_percent:
+        questions.append(
+            "I found two different percentages and cannot tell which is the target and which "
+            "is the current charge. Please say, for example: charge to 80%, it is at 30%."
+        )
+    elif target is None:
         target = default_target_percent
         notes.append(f"No target given; assuming {target:g}%.")
     elif not 0 < target <= 100:

@@ -1,0 +1,21 @@
+SIMULATED RESULT: simulated devices, generated users, catalogue assumptions.
+Prices: SYNTHETIC (seed 1), not market data. Days: 14. Fake-user seed: 1.
+It shows what the control loop does on these inputs, not what a household would save.
+
+                             run at once     optimised
+household bill (EUR)               38.68         31.67
+car charging (EUR)                 71.01         29.00
+total (EUR)                       109.69         60.67
+
+saving: 49.02 EUR = 44.7% of the run-at-once total
+
+service (the saving counts only if these are not worse):
+  car visits:                     13
+  car target missed at departure: run at once 0, optimised 0
+  hot-water hours below comfort:  run at once 0, optimised 0
+  cycles not finished by day end: run at once 0, optimised 0
+
+control loop (optimised run):
+  ticks by status: {'ok': 336}
+  commands blocked by the gate: 0; refused by a device: 0; fallback plans: 0
+  nonsense requests typed: 2; accepted as a charging request: 0

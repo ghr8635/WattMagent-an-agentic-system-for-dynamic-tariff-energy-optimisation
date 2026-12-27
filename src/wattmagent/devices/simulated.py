@@ -49,8 +49,8 @@ class SimulatedCycle(Device):
             self.state = "done"
         return kwh
 
-    def rearm(self) -> None:
-        """A new day: a finished programme can be started again."""
+    def new_day(self) -> None:
+        """A finished programme can be started again. A running one is not interrupted."""
         if self.state == "done":
             self.state = "idle"
             self._k = 0
@@ -73,6 +73,7 @@ class SimulatedTank(Device):
     def __init__(self, device_id: str, spec: TankSpec) -> None:
         super().__init__(device_id)
         self.spec = spec
+        self.modulating = spec.modulating
         self.temp_c = spec.t_initial_c
         self._kw = 0.0
         self.thermostat_cut = False
@@ -97,6 +98,11 @@ class SimulatedTank(Device):
         self.temp_c = tank_step(s, self.temp_c, kw, ctx.tank_draw_kwh)
         return kw
 
+    def new_day(self) -> None:
+        self.temp_c = self.spec.t_initial_c
+        self._kw = 0.0
+        self.thermostat_cut = False
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
@@ -111,6 +117,7 @@ class SimulatedBattery(Device):
     """Home battery: positive power charges, negative discharges, within its limits."""
 
     kind = "battery"
+    modulating = True
 
     def __init__(self, device_id: str, spec: BatterySpec) -> None:
         super().__init__(device_id)
@@ -141,6 +148,10 @@ class SimulatedBattery(Device):
         self.stored_kwh -= delivered / s.discharge_efficiency
         return -delivered
 
+    def new_day(self) -> None:
+        self.stored_kwh = self.spec.soc_initial_kwh
+        self._kw = 0.0
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
@@ -154,6 +165,7 @@ class SimulatedEV(Device):
     """An electric car behind a power-limited, lossy charger; it must be plugged in to charge."""
 
     kind = "ev"
+    modulating = True
 
     def __init__(self, device_id: str, spec: EVSpec, plugged: bool = True) -> None:
         super().__init__(device_id)

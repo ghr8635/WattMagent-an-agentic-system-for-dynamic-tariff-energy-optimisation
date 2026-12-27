@@ -32,7 +32,9 @@ Turns a request in plain language into a verified charging plan and an explanati
 - **Conservative rounding:** departure is rounded *down* to the full hour, earliest start *up*;
   the explanation says so ("Departure 06:30 is planned as 06:00").
 - **Assumptions are stated:** a missing target (80%) or current charge (30%) is assumed and
-  said out loud, never silently.
+  said out loud, never silently. The rules read where the car is now in forms like "it is at
+  20%", "has 20%", "20% left" and "20% full". Two percentages that cannot be told apart
+  ("80% or 90%") are not guessed: the agent asks which is the target and which the current charge.
 - **Explanation check:** every number in the model's wording must exist in the template or
   the plan facts; otherwise the template is used.
 - **Failure modes:** model down, over budget, malformed reply -> rule parser and template; the

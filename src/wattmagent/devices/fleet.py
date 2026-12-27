@@ -68,13 +68,38 @@ class Fleet:
         ctx = ctx or StepContext()
         return HourReport({d.id: d.step(ctx) for d in self._devices.values()})
 
-    def rearm_day(self) -> None:
+    def new_day(self) -> None:
+        """Start a planning day: cycles can run again, the tank and battery start where the
+        household file says. The car keeps its charge (it is not part of the household day)."""
         for device in self._devices.values():
-            if isinstance(device, SimulatedCycle):
-                device.rearm()
+            device.new_day()
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         return {d.id: d.snapshot() for d in self._devices.values()}
+
+    def current_kw(self) -> dict[str, float]:
+        """What each device draws right now (battery: negative while discharging)."""
+        return {i: float(s.get("power_kw", 0.0)) for i, s in self.snapshot().items()}
+
+    def start_kw(self) -> dict[str, float]:
+        """What each cycle appliance would draw in the first hour of its programme."""
+        return {
+            d.id: d.spec.profile_kw[0]
+            for d in self._devices.values()
+            if isinstance(d, SimulatedCycle)
+        }
+
+    def modulating_ids(self) -> frozenset[str]:
+        """Devices that can run at any power up to their limit: a command to them may be shrunk."""
+        return frozenset(d.id for d in self._devices.values() if d.modulating)
+
+    def safe_off_commands(self) -> list[Command]:
+        """Switch off everything that can be switched off. A running programme cannot be paused."""
+        return [
+            Command.power(d.id, 0.0)
+            for d in self._devices.values()
+            if not isinstance(d, SimulatedCycle)
+        ]
 
 
 def fleet_from_household(household: Household, ev: EVSpec | None = None) -> Fleet:
