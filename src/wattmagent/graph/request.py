@@ -38,6 +38,7 @@ class ParsedRequest:
     earliest_start: time | None = None  # local clock time before which not to charge
     current_percent: float | None = None
     source: str = "rules"  # "llm" or "rules"
+    ambiguous_percent: bool = False  # two different percentages and no way to tell which is which
 
 
 class Completer(Protocol):
@@ -57,7 +58,18 @@ _EARLIEST = re.compile(
     r"|only\s+after\s*$|\bafter\s*$|\bfrom\s*$|\bstart\w*\s+(?:at\s+|from\s+)?$",
     re.IGNORECASE,
 )
-_CURRENT_AFTER = re.compile(r"^\s*(?:now|already|left|remaining)\b", re.IGNORECASE)
+_CURRENT_AFTER = re.compile(
+    r"^\s*(?:now|already|left|remaining|full|charged|of charge|at the moment"
+    r"|in the (?:car|battery))\b",
+    re.IGNORECASE,
+)
+# "the car is at 20%", "it is currently at 20%", "the battery has 20%": the charge it has now.
+_CURRENT_BEFORE = re.compile(
+    r"\b(?:is|are|was|it's|its)\s+(?:\w+\s+)?(?:at|on|around|about)\s*$|\b(?:has|have|got)\s*$",
+    re.IGNORECASE,
+)
+# ... unless the same clause is about what the user wants ("my target is at 80%").
+_GOAL_WORDS = re.compile(r"\b(?:target|goal|aim|want|wants|need|needs|should|must|limit)\b", re.I)
 _CLAUSE_SPLIT = re.compile(r"[,.;]|\band\b|\bbut\b", re.IGNORECASE)
 
 # --- normalisation: spoken forms -> the canonical forms the patterns below understand.
@@ -248,11 +260,18 @@ def parse_with_rules(text: str) -> ParsedRequest:
         value = float(m.group(1).replace(",", "."))
         before = low[max(0, m.start() - 25) : m.start()]
         after = low[m.end() : m.end() + 12]
-        if (_CURRENT_WORDS.search(before) or _CURRENT_AFTER.search(after)) and current is None:
+        clause = _CLAUSE_SPLIT.split(before)[-1]
+        says_current = (
+            _CURRENT_WORDS.search(before)
+            or _CURRENT_AFTER.search(after)
+            or (_CURRENT_BEFORE.search(before) and not _GOAL_WORDS.search(clause))
+        )
+        if says_current and current is None:
             current = value
         else:
             targets.add(value)
-    target = next(iter(targets)) if len(targets) == 1 else None  # two different targets: ask
+    ambiguous = len(targets) > 1  # two different targets: the validator asks, it does not guess
+    target = next(iter(targets)) if len(targets) == 1 else None
 
     depart = earliest = None
     candidates = find_clock_times(low)
@@ -262,7 +281,9 @@ def parse_with_rules(text: str) -> ParsedRequest:
             earliest = earliest or t
         else:
             depart = depart or t
-    return ParsedRequest(target, depart, earliest, current, source="rules")
+    return ParsedRequest(
+        target, depart, earliest, current, source="rules", ambiguous_percent=ambiguous
+    )
 
 
 # ------------------------------------------------------------------------------- LLM

@@ -139,6 +139,46 @@ def test_when_already_over_the_limit_reductions_still_pass() -> None:
     assert d.blocked[0].command.device_id == "tank"
 
 
+def test_a_shrinkable_device_is_cut_to_the_room_left_instead_of_refused() -> None:
+    gate = SafetyGate(GateLimits(max_grid_kw=14.0, base_load_kw=1.0, shrinkable=frozenset({"ev"})))
+    d = review(gate, [Command.power("ev", 11.0)], {"tank": 3.0})
+    assert d.allowed == (Command.power("ev", 10.0),) and d.fitted == ("ev",)
+    assert not d.blocked
+
+
+def test_the_shrunk_power_is_never_more_than_ordered() -> None:
+    gate = SafetyGate(GateLimits(max_grid_kw=40.0, shrinkable=frozenset({"ev"})))
+    d = review(gate, [Command.power("ev", 5.0)], {})
+    assert d.allowed == (Command.power("ev", 5.0),) and d.fitted == ()
+
+
+def test_a_shrinkable_device_is_refused_when_the_room_is_a_trickle() -> None:
+    gate = SafetyGate(GateLimits(max_grid_kw=10.0, base_load_kw=1.0, shrinkable=frozenset({"ev"})))
+    d = review(gate, [Command.power("ev", 5.0)], {"tank": 8.7})  # 0.3 kW left
+    assert d.allowed == () and "grid limit" in d.blocked[0].reason
+
+
+def test_a_device_not_listed_as_shrinkable_is_refused_not_shrunk() -> None:
+    gate = SafetyGate(GateLimits(max_grid_kw=10.0, shrinkable=frozenset({"ev"})))
+    d = review(gate, [Command.power("tank", 6.0)], {"other": 6.0})
+    assert d.allowed == () and d.fitted == () and "grid limit" in d.blocked[0].reason
+
+
+def test_a_fixed_load_makes_a_running_shrinkable_device_yield() -> None:
+    gate = SafetyGate(GateLimits(max_grid_kw=14.0, shrinkable=frozenset({"ev"})))
+    d = review(gate, [Command.power("tank", 3.0)], {"ev": 11.0, "battery": 2.0})
+    assert Command.power("tank", 3.0) in d.allowed
+    assert Command.power("ev", 9.0) in d.allowed  # 11 + 2 + 3 = 16 -> the car gives up 2 kW
+    assert d.yielded == ("ev",)
+
+
+def test_yielding_is_all_or_nothing() -> None:
+    gate = SafetyGate(GateLimits(max_grid_kw=10.0, shrinkable=frozenset({"ev"})))
+    d = review(gate, [Command.power("tank", 3.0)], {"ev": 2.0, "other": 8.0})  # needs 3, car has 2
+    assert d.allowed == () and d.yielded == ()
+    assert "grid limit" in d.blocked[0].reason
+
+
 def test_a_cycle_start_counts_its_first_hour_against_the_grid_limit() -> None:
     gate = SafetyGate(GateLimits(max_grid_kw=3.0))
     d = review(gate, [Command.start("washer")], {"ev": 2.5}, start_kw={"washer": 2.0})

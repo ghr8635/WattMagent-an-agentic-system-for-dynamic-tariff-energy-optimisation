@@ -84,7 +84,7 @@ def test_a_finished_cycle_needs_a_new_day_before_it_can_run_again() -> None:
     d.apply(Command.start("washer"))
     d.step(CTX), d.step(CTX)
     assert not d.apply(Command.start("washer")).accepted
-    d.rearm()
+    d.new_day()
     assert d.apply(Command.start("washer")).accepted
     assert d.snapshot()["hours_left"] == 2
 
@@ -93,7 +93,7 @@ def test_rearm_does_not_interrupt_a_running_programme() -> None:
     d = SimulatedCycle("washer", WASHER)
     d.apply(Command.start("washer"))
     d.step(CTX)
-    d.rearm()
+    d.new_day()
     assert d.state == "running" and d.step(CTX) == 0.5
 
 

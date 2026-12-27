@@ -112,9 +112,26 @@ class Controller:
                 self.gate.note_start(cmd.device_id, now)
         for dev in decision.capped:
             notes.append(f"{dev}: power reduced to its cap")
+        for dev in decision.fitted:
+            notes.append(f"{dev}: power reduced to fit the grid limit")
+        for dev in decision.yielded:
+            notes.append(f"{dev}: reduced to make room for a device that cannot be shrunk")
+        self._after_apply(now)
         return TickReport(
             now, status, tuple(results), decision.blocked, decision.unchanged, tuple(notes)
         )
+
+    def _after_apply(self, now: datetime) -> None:
+        """Tell sources that plan ahead what the devices are really doing now."""
+        running = self.fleet.current_kw()
+        for source in self.sources:
+            hook = getattr(source, "after_apply", None)
+            if hook is None:
+                continue
+            try:
+                hook(now, running)
+            except Exception as exc:  # noqa: BLE001  (an old plan stays in force)
+                log.warning("plan source %s could not replan: %s", source.name, type(exc).__name__)
 
     def _safe_off(self, now: datetime, status: str, notes: list[str]) -> TickReport:
         """Switch off whatever can be switched off. This path skips the gate: it only reduces."""

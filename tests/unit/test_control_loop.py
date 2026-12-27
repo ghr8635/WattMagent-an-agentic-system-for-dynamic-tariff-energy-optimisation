@@ -372,7 +372,7 @@ def test_an_unplugged_car_is_not_commanded_and_a_bad_request_is_not_kept() -> No
     assert rep.status == "ok" and car.snapshot()["power_kw"] == 0.0
 
 
-def test_each_replan_starts_from_the_charge_the_ordered_hour_will_add(
+def test_replan_starts_from_the_charge_the_charger_really_adds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import wattmagent.control.sources as sources_mod
@@ -381,7 +381,7 @@ def test_each_replan_starts_from_the_charge_the_ordered_hour_will_add(
     ctx = house_ctx(req_at)
     car = SimulatedEV("ev", EVSpec(), plugged=True)
     car.plug_in(0.30)
-    src = EVPlanSource(AgentDeps(ctx), lambda: car.session.soc)
+    src = EVPlanSource(AgentDeps(ctx), lambda: car.session.soc, margin_hours=0)
     src.submit("charge the car to 80% by 7am, it is at 30%", req_at)
     first = min(t for t, c in src._cmds.items() if c.power_kw > 0)
     seen: list[float] = []
@@ -393,8 +393,50 @@ def test_each_replan_starts_from_the_charge_the_ordered_hour_will_add(
 
     monkeypatch.setattr(sources_mod, "run_replan", spy)
     src.schedules(first)
+    assert seen == []  # ordering an hour does not replan; applying it does
     spec = ctx.ev
-    ordered = src._cmds[first].power_kw
-    assert ordered > 0
-    gain = min(ordered, spec.max_charge_kw) * spec.efficiency / spec.capacity_kwh
-    assert seen == [pytest.approx(0.30 + gain)]
+    gain_per_kw = spec.efficiency / spec.capacity_kwh
+    # the gate gave only 4 kW of the ordered power: the replan must count 4 kW, not the order
+    src.after_apply(first, {"ev": 4.0})
+    assert seen == [pytest.approx(0.30 + 4.0 * gain_per_kw)]
+    seen.clear()
+    src.after_apply(first, {"ev": 99.0})  # never more than the charger can deliver
+    assert seen == [pytest.approx(0.30 + spec.max_charge_kw * gain_per_kw)]
+
+
+def _ev_source_with_plan(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    import wattmagent.control.sources as sources_mod
+
+    req_at = datetime(2026, 3, 10, 18, 20, tzinfo=BERLIN)
+    ctx = house_ctx(req_at)
+    car = SimulatedEV("ev", EVSpec(), plugged=True)
+    car.plug_in(0.30)
+    src = EVPlanSource(AgentDeps(ctx), lambda: car.session.soc, margin_hours=0)
+    src.submit("charge the car to 80% by 7am, it is at 30%", req_at)
+    seen: list[float] = []
+    real = sources_mod.run_replan
+
+    def spy(prev, soc, deps, now, **kw):  # type: ignore[no-untyped-def]
+        seen.append(soc)
+        return real(prev, soc, deps, now, **kw)
+
+    monkeypatch.setattr(sources_mod, "run_replan", spy)
+    return src, ctx, seen, req_at
+
+
+def test_no_replan_once_the_charger_will_reach_the_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    src, ctx, seen, at = _ev_source_with_plan(monkeypatch)
+    src.after_apply(at + timedelta(hours=1), {"ev": ctx.ev.max_charge_kw})
+    assert seen  # one hour at full power is far from the target: it replans
+    seen.clear()
+    small = replace(ctx, ev=EVSpec(capacity_kwh=10.0))  # one hour now adds more than 50 points
+    src._deps = AgentDeps(small)
+    src.after_apply(at + timedelta(hours=1), {"ev": small.ev.max_charge_kw})
+    assert seen == []
+
+
+def test_no_replan_after_the_departure_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    src, _, seen, _ = _ev_source_with_plan(monkeypatch)
+    assert src.validated is not None
+    src.after_apply(src.validated.depart_at + timedelta(minutes=1), {"ev": 5.0})
+    assert seen == []

@@ -95,6 +95,16 @@ def deps(llm: FakeLLM | None = None, **kw: object) -> AgentDeps:
         ("charge from 40% to 90% between 11pm and 7:30am", 90, time(7, 30), time(23, 0), 40),
         ("80% between 22:00 and 06:00", 80, time(6, 0), time(22, 0), None),
         ("80% by 7am between 60% and 90%", None, time(7, 0), None, None),  # no times: left alone
+        # where the car is now, said in words
+        ("charge the car to 80% by 6am, it is at 20%", 80, time(6, 0), None, 20),
+        ("the car is at 20%, charge to 80% by 7am", 80, time(7, 0), None, 20),
+        ("battery has 20%, i need 80% by 7am", 80, time(7, 0), None, 20),
+        ("80% by 7am, 20% left", 80, time(7, 0), None, 20),
+        ("80% by 7am, it is currently at 35%", 80, time(7, 0), None, 35),
+        ("80% by 7am, it is 20% full", 80, time(7, 0), None, 20),
+        # "at" next to a goal word is still a goal
+        ("my target is at 80% by 7am", 80, time(7, 0), None, None),
+        ("charge it at 80% by 7am", 80, time(7, 0), None, None),
     ],
 )
 def test_rule_parser_examples(text, target, depart, earliest, current) -> None:  # type: ignore[no-untyped-def]
@@ -417,3 +427,26 @@ def test_rules_parser_understands_spoken_forms() -> None:
     assert parse_with_rules("80% by 07.30").depart == time(7, 30)
     assert parse_with_rules("7.5% by 8").target_percent == 7.5
     assert parse_with_rules("no one home").target_percent is None
+
+
+def test_two_unlabelled_percentages_are_ambiguous_not_silently_defaulted() -> None:
+    p = parse_with_rules("80% or 90% by 7am")
+    assert p.ambiguous_percent and p.target_percent is None
+    assert not parse_with_rules("charge to 80% by 7am").ambiguous_percent
+
+
+def test_the_validator_asks_about_ambiguous_percentages_instead_of_assuming() -> None:
+    now = datetime(2026, 3, 10, 18, 20, tzinfo=ZoneInfo("Europe/Berlin"))
+    out = validate_request(
+        parse_with_rules("80% or 90% by 7am"),
+        window_start=now,
+        tz=ZoneInfo("Europe/Berlin"),
+    )
+    assert isinstance(out, Clarification)
+    assert any("two different percentages" in q for q in out.questions)
+
+
+def test_the_agent_does_not_plan_when_the_percentages_are_ambiguous() -> None:
+    now = datetime(2026, 3, 10, 18, 20, tzinfo=ZoneInfo("Europe/Berlin"))
+    r = run_agent("80% or 90% by 7am", deps(), now)
+    assert r.status == "needs_input" and r.result is None

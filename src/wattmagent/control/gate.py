@@ -8,7 +8,11 @@ The gate never makes a plan; it only refuses or reduces. Rules:
 - power above a device's cap is reduced to the cap;
 - switching a device on is limited to N times in 24 hours; switching off is never blocked;
 - the household's total draw (base load plus all devices) may not exceed the grid limit:
-  a command that would raise it past the limit is refused, reductions always pass.
+  a command that would raise it past the limit is shrunk to the room that is left, if the device
+  can run at any power (listed in ``shrinkable``) and the room is worth using. A device that
+  cannot be shrunk (a washing programme, a tank element) is let in by asking running shrinkable
+  devices (the car, a charging battery) to yield room; only if that is not enough is it refused.
+  Reductions always pass.
 
 Any command the gate lets through is still clamped again by the device itself.
 """
@@ -26,6 +30,7 @@ from wattmagent.devices.control import Command
 
 _EPS = 1e-9
 _DAY = timedelta(hours=24)
+_MIN_USEFUL_KW = 0.5  # below this much room a shrunk command is not worth sending
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +41,7 @@ class GateLimits:
     max_starts_per_day: int = 12  # off -> on switches per device in any 24 hours
     starts_override: Mapping[str, int] = field(default_factory=dict)
     allowed_devices: frozenset[str] | None = None  # None: any device the fleet has
+    shrinkable: frozenset[str] = frozenset()  # devices whose power may be reduced to fit the grid
 
     def __post_init__(self) -> None:
         if self.max_grid_kw is not None and not (
@@ -88,6 +94,8 @@ class GateDecision:
     allowed: tuple[Command, ...]
     blocked: tuple[Blocked, ...]
     capped: tuple[str, ...]  # device ids whose power was reduced to a cap
+    fitted: tuple[str, ...]  # device ids whose power was reduced to fit the grid limit
+    yielded: tuple[str, ...]  # running devices asked to give up power for a command that fits
     unchanged: int  # commands dropped because the device already runs at that power
 
 
@@ -107,6 +115,29 @@ class SafetyGate:
             q.popleft()
         return len(q)
 
+    def _room_from_others(
+        self, cmd: Command, projected: Mapping[str, float], excess: float
+    ) -> list[tuple[str, float]] | None:
+        """Reductions of running shrinkable devices that free ``excess`` kW, or None if they
+        cannot. A device is reduced to what is left of its power, or switched off when that
+        would be a trickle. The biggest loads give way first."""
+        trims: list[tuple[str, float]] = []
+        need = excess
+        running = [
+            (d, v)
+            for d, v in projected.items()
+            if d in self.limits.shrinkable and d != cmd.device_id and v > _EPS
+        ]
+        for dev, cur in sorted(running, key=lambda t: (-t[1], t[0])):
+            if need <= _EPS:
+                break
+            keep = cur - need
+            if keep < _MIN_USEFUL_KW:
+                keep = 0.0
+            need -= cur - keep
+            trims.append((dev, keep))
+        return trims if need <= _EPS else None
+
     def review(
         self,
         commands: Sequence[Command],
@@ -121,6 +152,8 @@ class SafetyGate:
         killed = self.kill.engaged
         blocked: list[Blocked] = []
         capped: list[str] = []
+        fitted: list[str] = []
+        yielded: list[str] = []
         unchanged = 0
 
         # first pass: per-command rules that do not depend on the other commands
@@ -160,7 +193,7 @@ class SafetyGate:
             return cmd.action == "set_power" and kw <= max(current_kw.get(cmd.device_id, 0.0), 0.0)
 
         projected = dict(current_kw)
-        passed: list[tuple[int, Command]] = []
+        passed: list[tuple[float, Command]] = []
         for i, cmd, kw in staged:
             if is_reduction(cmd, kw):
                 projected[cmd.device_id] = kw
@@ -169,12 +202,31 @@ class SafetyGate:
             if is_reduction(cmd, kw):
                 continue
             if lim.max_grid_kw is not None:
-                trial = {**projected, cmd.device_id: kw}
-                total = lim.base_load_kw + sum(max(v, 0.0) for v in trial.values())
-                if total > lim.max_grid_kw + _EPS:
-                    blocked.append(Blocked(cmd, "would exceed the grid limit"))
-                    continue
+                others = lim.base_load_kw + sum(
+                    max(v, 0.0) for d, v in projected.items() if d != cmd.device_id
+                )
+                excess = others + max(kw, 0.0) - lim.max_grid_kw
+                if excess > _EPS:
+                    room = lim.max_grid_kw - others
+                    if (
+                        cmd.action == "set_power"
+                        and cmd.device_id in lim.shrinkable
+                        and room >= _MIN_USEFUL_KW
+                    ):
+                        kw = room
+                        cmd = replace(cmd, power_kw=room)
+                        fitted.append(cmd.device_id)
+                    elif (trims := self._room_from_others(cmd, projected, excess)) is not None:
+                        for dev, new_kw in trims:
+                            projected[dev] = new_kw
+                            passed.append((i - 0.5, Command.power(dev, new_kw)))
+                            yielded.append(dev)
+                    else:
+                        blocked.append(Blocked(cmd, "would exceed the grid limit"))
+                        continue
             projected[cmd.device_id] = kw
             passed.append((i, cmd))
         allowed = [cmd for _, cmd in sorted(passed, key=lambda t: t[0])]  # plan order
-        return GateDecision(tuple(allowed), tuple(blocked), tuple(capped), unchanged)
+        return GateDecision(
+            tuple(allowed), tuple(blocked), tuple(capped), tuple(fitted), tuple(yielded), unchanged
+        )

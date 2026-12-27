@@ -78,6 +78,7 @@ class Device(ABC):
     """One controllable thing. Implementations: simulated here, a real adapter later."""
 
     kind: str
+    modulating: bool = False  # can run at any power up to its limit (so a command may be shrunk)
 
     def __init__(self, device_id: str) -> None:
         self.id = check_device_id(device_id)
@@ -93,6 +94,9 @@ class Device(ABC):
     @abstractmethod
     def snapshot(self) -> dict[str, Any]:
         """The state a dashboard shows. Plain numbers and strings only."""
+
+    def new_day(self) -> None:  # noqa: B027  (a device with no daily state has nothing to do)
+        """A new planning day starts: put the day's state back to the household file's start."""
 
     def refuse(self, why: str) -> CommandResult:
         return CommandResult(self.id, False, None, why)

@@ -68,10 +68,11 @@ class Fleet:
         ctx = ctx or StepContext()
         return HourReport({d.id: d.step(ctx) for d in self._devices.values()})
 
-    def rearm_day(self) -> None:
+    def new_day(self) -> None:
+        """Start a planning day: cycles can run again, the tank and battery start where the
+        household file says. The car keeps its charge (it is not part of the household day)."""
         for device in self._devices.values():
-            if isinstance(device, SimulatedCycle):
-                device.rearm()
+            device.new_day()
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         return {d.id: d.snapshot() for d in self._devices.values()}
@@ -87,6 +88,10 @@ class Fleet:
             for d in self._devices.values()
             if isinstance(d, SimulatedCycle)
         }
+
+    def modulating_ids(self) -> frozenset[str]:
+        """Devices that can run at any power up to their limit: a command to them may be shrunk."""
+        return frozenset(d.id for d in self._devices.values() if d.modulating)
 
     def safe_off_commands(self) -> list[Command]:
         """Switch off everything that can be switched off. A running programme cannot be paused."""
