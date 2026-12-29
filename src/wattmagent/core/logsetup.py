@@ -11,7 +11,10 @@ import json
 import logging
 from datetime import UTC, datetime
 
-FIELDS = ("request_id", "method", "path", "status", "duration_ms", "key_id")
+FIELDS = (
+    "request_id", "method", "path", "status", "duration_ms", "key_id",
+    "user_id", "reason", "locking",
+)  # fmt: skip
 _HANDLER_NAME = "wattmagent-stream"
 
 

@@ -38,7 +38,9 @@ real customers or devices.
 - [x] State that survives restarts and is shared by several worker processes on one host: SQLite file (`WATTMAGENT_STATE_FILE`) for the rate limit, idempotency keys and plans; tested with four processes racing, and the same behaviour as the in-memory versions is checked step by step (`tests/unit/test_sqlite_state.py`). The race tests are probabilistic: on correct code they never fail, but a transaction bug is only caught on some runs
 - [ ] Shared state for several **hosts** or replicas: SQLite is single-host only (use Redis or a database). Not yet verified inside the image on a real host: the CI smoke test now writes the file on a writable tmpfs, which is the closest check
 - [x] Caddy refuses request bodies over 256 KB and hides `/metrics` and the server name
-- [ ] Per-IP throttling of failed logins, TLS and key rotation at the proxy
+- [x] User accounts: scrypt passwords, expiring sessions stored as digests, lockout, per-address limit on sign-in, per-user isolation of plans and households; mutation-checked (`docs/accounts.md`, `tests/unit/test_accounts.py`, `test_api_accounts.py`)
+- [ ] Accounts: email verification, password reset, two-factor sign-in, session list and revoke, roles; the per-address limit needs the proxy to pass the client address on; not used by real people yet
+- [ ] TLS and key rotation at the proxy
 - [x] Live day-ahead price ingestion with real fetch time, stale-data fallback and strict parsing (tested on a recorded real sample)
 - [x] Structured logs (JSON) and Prometheus metrics: requests, latency, plan outcomes and fallbacks, replays, rate limits, auth failures, price age (tested)
 - [ ] Metrics not built yet: token use and cache hits (they matter once the model backend is on), plan cost; distributed tracing

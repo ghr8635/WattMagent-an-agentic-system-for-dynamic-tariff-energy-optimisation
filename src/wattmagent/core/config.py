@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     # --- API
     api_keys: str = ""  # comma-separated; the API refuses to start without one
     rate_limit_per_min: int = 20
+    # --- accounts (docs/accounts.md): None keeps users in memory, lost on restart (dev only)
+    accounts_file: Path | None = None
+    allow_signup: bool = False  # open self-service sign-up; otherwise an admin key creates users
+    session_ttl_h: int = 12
+    max_login_failures: int = 5  # wrong passwords in a row before the account is locked
+    login_lock_s: int = 900
+    auth_attempts_per_min: int = 10  # sign-in and sign-up calls per client address
     idempotency_ttl_s: int = 86_400
     plan_ttl_s: int = 129_600  # how long a plan can be replanned (36 h)
     log_format: str = "text"  # "text" or "json" (one JSON object per line)
