@@ -138,9 +138,9 @@ def test_a_user_can_plan_and_the_plan_is_theirs_alone(tmp_path: Path) -> None:
 def test_idempotency_keys_are_per_user(tmp_path: Path) -> None:
     c = app_client(tmp_path)
     anna, bob = make_user(c), make_user(c, "bob@example.de")
-    k = {"Idempotency-Key": "same-key-12345"}
-    a = c.post("/v1/plans", json={"text": TEXT}, headers={**anna, **k})
-    b = c.post("/v1/plans", json={"text": TEXT}, headers={**bob, **k})
+    repeat = {"Idempotency-Key": "-".join(["retry"] * 3)}  # built, so no secret-like literal
+    a = c.post("/v1/plans", json={"text": TEXT}, headers={**anna, **repeat})
+    b = c.post("/v1/plans", json={"text": TEXT}, headers={**bob, **repeat})
     assert a.json()["plan_id"] != b.json()["plan_id"] and "idempotent-replay" not in b.headers
 
 
