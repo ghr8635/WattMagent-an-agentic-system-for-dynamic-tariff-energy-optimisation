@@ -64,6 +64,8 @@ files = [
     "src/wattmagent/backtest",
     "src/wattmagent/api",
     "src/wattmagent/appliances",
+    "src/wattmagent/control",
+    "src/wattmagent/accounts",
 ]
 plugins = ["pydantic.mypy"]
 

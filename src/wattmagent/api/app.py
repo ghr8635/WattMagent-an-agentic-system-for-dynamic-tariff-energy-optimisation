@@ -16,6 +16,8 @@ import re
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
@@ -24,6 +26,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from wattmagent import __version__
+from wattmagent.accounts.service import (
+    AccountError,
+    AccountService,
+    summarise,
+)
+from wattmagent.accounts.store import AccountStore, User
 from wattmagent.api.backends import IdempotencyBackend, PlanBackend, RateLimitBackend
 from wattmagent.api.idempotency import IdempotencyStore, Kind, StoredResponse
 from wattmagent.api.metrics import ApiMetrics
@@ -131,6 +139,41 @@ UI_HEADERS = {
 }
 
 
+class Credentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
+
+
+class PasswordConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(max_length=256)
+
+
+class HouseholdBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    toml: str = Field(max_length=40_000)
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """Who is calling: a signed-in user (Bearer session) or a service holding an API key."""
+
+    who: str  # "user:<id>" or the API key's short id; used for limits, ownership, logs
+    user: User | None = None
+    token: str = ""
+
+
+def _user_json(u: User) -> dict[str, Any]:
+    return {"id": u.id, "email": u.email, "created": u.created.isoformat()}
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -138,6 +181,7 @@ def create_app(
     limiter: RateLimitBackend | None = None,
     store: IdempotencyBackend | None = None,
     metrics: ApiMetrics | None = None,
+    accounts_service: AccountService | None = None,
 ) -> FastAPI:
     """Build the app. Refuses to start without API keys. Tests inject ``service``."""
     cfg = settings or Settings()
@@ -154,6 +198,13 @@ def create_app(
     else:
         rate = limiter or RateLimiter(cfg.rate_limit_per_min)
         idem = store or IdempotencyStore(cfg.idempotency_ttl_s)
+    accounts = accounts_service or AccountService(
+        AccountStore(cfg.accounts_file or ":memory:"),
+        session_ttl=timedelta(hours=cfg.session_ttl_h),
+        max_failures=cfg.max_login_failures,
+        lock_s=cfg.login_lock_s,
+    )
+    auth_rate = RateLimiter(cfg.auth_attempts_per_min)
     meter = metrics or ApiMetrics(__version__)
     meter.price_age_fn = svc.price_age_hours
 
@@ -187,13 +238,7 @@ def create_app(
                 },
             )
 
-    def require_key(request: Request, x_api_key: Annotated[str | None, Header()] = None) -> str:
-        who = keys.authenticate(x_api_key)
-        if who is None:
-            meter.auth_failures.inc()
-            raise HTTPException(
-                401, "missing or invalid API key", headers={"WWW-Authenticate": "ApiKey"}
-            )
+    def _limit(who: str, request: Request) -> None:
         request.state.key_id = who
         wait = rate.check(who)
         if wait > 0:
@@ -201,7 +246,65 @@ def create_app(
             raise HTTPException(
                 429, "rate limit exceeded", headers={"Retry-After": str(math.ceil(wait))}
             )
-        return who
+
+    def require_principal(
+        request: Request,
+        x_api_key: Annotated[str | None, Header()] = None,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> Principal:
+        """A Bearer session token if one is sent (and then only that), else an API key."""
+        if authorization is not None:
+            scheme, _, token = authorization.partition(" ")
+            user = accounts.authenticate(token.strip()) if scheme.lower() == "bearer" else None
+            if user is None:
+                meter.auth_failures.inc()
+                raise HTTPException(
+                    401,
+                    "missing, invalid or expired session",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            who = f"user:{user.id}"
+            _limit(who, request)
+            return Principal(who, user, token.strip())
+        key = keys.authenticate(x_api_key)
+        if key is None:
+            meter.auth_failures.inc()
+            raise HTTPException(
+                401, "missing or invalid credentials", headers={"WWW-Authenticate": "Bearer"}
+            )
+        _limit(key, request)
+        return Principal(key)
+
+    def require_key(principal: Annotated[Principal, Depends(require_principal)]) -> str:
+        """Either kind of caller; the value is the id used for limits and plan ownership."""
+        return principal.who
+
+    def require_user(principal: Annotated[Principal, Depends(require_principal)]) -> Principal:
+        if principal.user is None:
+            raise HTTPException(403, "this needs a signed-in user, not an API key")
+        return principal
+
+    def require_admin(principal: Annotated[Principal, Depends(require_principal)]) -> Principal:
+        if principal.user is not None:
+            raise HTTPException(403, "this needs the service API key")
+        return principal
+
+    def throttle_auth(request: Request) -> None:
+        host = request.client.host if request.client else "unknown"
+        wait = auth_rate.check(f"auth:{host}")
+        if wait > 0:
+            meter.rate_limited.inc()
+            raise HTTPException(
+                429, "too many attempts, slow down", headers={"Retry-After": str(math.ceil(wait))}
+            )
+
+    def account_call(fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except AccountError as exc:
+            if exc.status_code == 401:
+                meter.auth_failures.inc()
+            raise HTTPException(exc.status_code, str(exc)) from exc
 
     @app.exception_handler(ServiceUnavailable)
     async def unavailable(request: Request, exc: ServiceUnavailable) -> JSONResponse:
@@ -321,6 +424,96 @@ def create_app(
             f"{plan_id}|{body.current_percent}|{body.battery_percent}".encode()
         ).hexdigest()
         return idempotent(who, idempotency_key, fingerprint, run)
+
+    # ---- accounts ----------------------------------------------------------------------------
+    no_store = {"Cache-Control": "no-store"}
+
+    @app.post("/v1/auth/register", status_code=201)
+    def register(body: Credentials, _t: Annotated[None, Depends(throttle_auth)]) -> JSONResponse:
+        """Open sign-up, only when WATTMAGENT_ALLOW_SIGNUP is true."""
+        if not cfg.allow_signup:
+            raise HTTPException(403, "sign-up is closed; ask the operator for an account")
+        user = account_call(lambda: accounts.register(body.email, body.password))
+        return JSONResponse(_user_json(user), status_code=201, headers=no_store)
+
+    @app.post("/v1/admin/users", status_code=201)
+    def admin_create_user(
+        body: Credentials, _p: Annotated[Principal, Depends(require_admin)]
+    ) -> JSONResponse:
+        user = account_call(lambda: accounts.register(body.email, body.password))
+        return JSONResponse(_user_json(user), status_code=201, headers=no_store)
+
+    @app.post("/v1/admin/users/{user_id}/{action}")
+    def admin_user_action(
+        user_id: str, action: str, _p: Annotated[Principal, Depends(require_admin)]
+    ) -> JSONResponse:
+        if action not in ("disable", "enable") or not _PLAN_ID.match(user_id):
+            raise HTTPException(404, "unknown action or user")
+        account_call(lambda: accounts.set_disabled(user_id, action == "disable"))
+        return JSONResponse({"user_id": user_id, "disabled": action == "disable"})
+
+    @app.post("/v1/auth/login")
+    def login(body: Credentials, _t: Annotated[None, Depends(throttle_auth)]) -> JSONResponse:
+        session = account_call(lambda: accounts.login(body.email, body.password))
+        return JSONResponse(
+            {
+                "token": session.token,
+                "token_type": "Bearer",
+                "expires": session.expires.isoformat(),
+                "user": _user_json(session.user),
+            },
+            headers=no_store,
+        )
+
+    @app.post("/v1/auth/logout", status_code=204)
+    def logout(p: Annotated[Principal, Depends(require_user)]) -> Response:
+        accounts.logout(p.token)
+        return Response(status_code=204)
+
+    @app.get("/v1/me")
+    def me(p: Annotated[Principal, Depends(require_user)]) -> JSONResponse:
+        assert p.user is not None  # noqa: S101  (require_user guarantees it)
+        return JSONResponse(_user_json(p.user), headers=no_store)
+
+    @app.post("/v1/me/password", status_code=204)
+    def change_password(
+        body: PasswordChange, p: Annotated[Principal, Depends(require_user)]
+    ) -> Response:
+        assert p.user is not None  # noqa: S101
+        user = p.user
+        account_call(
+            lambda: accounts.change_password(
+                user, p.token, body.current_password, body.new_password
+            )
+        )
+        return Response(status_code=204)
+
+    @app.delete("/v1/me", status_code=204)
+    def delete_me(
+        body: PasswordConfirm, p: Annotated[Principal, Depends(require_user)]
+    ) -> Response:
+        assert p.user is not None  # noqa: S101
+        user = p.user
+        account_call(lambda: accounts.delete_account(user, body.password))
+        return Response(status_code=204)
+
+    @app.put("/v1/me/household")
+    def put_household(
+        body: HouseholdBody, p: Annotated[Principal, Depends(require_user)]
+    ) -> JSONResponse:
+        assert p.user is not None  # noqa: S101
+        user = p.user
+        household = account_call(lambda: accounts.set_household(user, body.toml))
+        return JSONResponse({"saved": True, "household": summarise(household)})
+
+    @app.get("/v1/me/household")
+    def get_household(p: Annotated[Principal, Depends(require_user)]) -> JSONResponse:
+        assert p.user is not None  # noqa: S101
+        user = p.user
+        text, household, updated = account_call(lambda: accounts.household(user))
+        return JSONResponse(
+            {"toml": text, "household": summarise(household), "updated": updated.isoformat()}
+        )
 
     # ---- the web page: static files, no build step; data comes from the key-protected routes ----
     ui_files = {
